@@ -1,4 +1,4 @@
-import type { Kind, Visibility } from '../../shared/types.ts'
+import type { Kind } from '../../shared/types.ts'
 
 export const KIND_LABEL: Record<Kind, string> = {
   movie: 'Фильмы',
@@ -26,12 +26,6 @@ export const SUBTITLE_HINT: Record<Kind, string> = {
   book: 'Автор',
   game: 'Платформа или год',
   other: 'Уточнение',
-}
-
-export const VISIBILITY_LABEL: Record<Visibility, string> = {
-  public: 'Всем',
-  link: 'По ссылке',
-  private: 'Только мне',
 }
 
 export const SCORE_WORD = [

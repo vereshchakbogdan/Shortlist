@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import {
-  KINDS, SORTS, VISIBILITIES, type Kind, type ListChoice, type ListDetail, type MyItem, type User, type Visibility,
+  KINDS, SORTS, type Kind, type ListChoice, type ListDetail, type MyItem, type User,
 } from '../../shared/types.ts'
 import { api, refresh, useGet } from './api.ts'
 import { Cell, DropdownMenu, ModalView, PanelHeader, RegularButton, SectionList, SegmentedControl, TextField, Wheel } from './kit'
 import { confirmAction } from './telegram.ts'
-import { KIND_LABEL, SCORE_WORD, VISIBILITY_LABEL } from './text.ts'
+import { KIND_LABEL, SCORE_WORD } from './text.ts'
 import { Cover, useAction } from './ui.tsx'
 
 function Sheet({ title, isOpen, onClose, children }: { title: string; isOpen: boolean; onClose: () => void; children: ReactNode }) {
@@ -111,12 +111,6 @@ function RateForm({ item, addTo, onClose, onSaved }: RateTarget & { onClose: () 
   )
 }
 
-const VISIBILITY_NOTE: Record<Visibility, string> = {
-  public: 'Список виден в вашем профиле.',
-  link: 'В профиле списка нет, открыть его можно только по ссылке.',
-  private: 'Список видите только вы. Оценки из него тоже скрыты.',
-}
-
 const ANY_KIND = 'Всё подряд'
 const KIND_ITEMS = [ANY_KIND, ...KINDS.map((k) => KIND_LABEL[k])]
 
@@ -147,7 +141,7 @@ function ListForm({ list, onDone }: { list?: ListDetail; onDone: (result: ListRe
   const [title, setTitle] = useState(list?.title ?? '')
   const [description, setDescription] = useState(list?.description ?? '')
   const [kind, setKind] = useState<Kind | null>(list?.kind ?? null)
-  const [visibility, setVisibility] = useState<Visibility>(list?.visibility ?? 'public')
+  const [isPrivate, setPrivate] = useState(list?.visibility === 'private')
   const [sort, setSort] = useState(list?.sort ?? 'score')
   const { busy, run } = useAction()
   const kindLabel = kind ? KIND_LABEL[kind] : ANY_KIND
@@ -155,7 +149,7 @@ function ListForm({ list, onDone }: { list?: ListDetail; onDone: (result: ListRe
 
   const save = () =>
     run(async () => {
-      const input = { title, description, kind, visibility, sort }
+      const input = { title, description, kind, visibility: isPrivate ? 'private' : 'public', sort }
       if (list) {
         await api('PATCH', `/lists/${list.id}`, input)
         onDone({})
@@ -202,15 +196,13 @@ function ListForm({ list, onDone }: { list?: ListDetail; onDone: (result: ListRe
         <span className="hint">Порядок</span>
         <SegmentedControl aria-label="Порядок" segments={['По оценкам', 'Свой']} defaultIndex={SORTS.indexOf(sort)} onChange={(i) => setSort(SORTS[i])} />
       </div>
-      <div className="pad choice">
-        <span className="hint">Кому виден</span>
-        <SegmentedControl
-          aria-label="Кому виден"
-          segments={VISIBILITIES.map((v) => VISIBILITY_LABEL[v])}
-          defaultIndex={VISIBILITIES.indexOf(visibility)}
-          onChange={(i) => setVisibility(VISIBILITIES[i])}
-        />
-        <span className="hint">{VISIBILITY_NOTE[visibility]}</span>
+      <div>
+        <Cell.Switch value={isPrivate} onChange={() => setPrivate((on) => !on)}>
+          <Cell.Text
+            title="Приватный список"
+            description={isPrivate ? 'Его и оценки из него видите только вы' : 'Сейчас список виден всем'}
+          />
+        </Cell.Switch>
       </div>
       <div className="pad buttons">
         <RegularButton variant="filled" label={list ? 'Сохранить' : 'Создать список'} isFill isLoading={busy} disabled={!ready} onClick={() => ready && save()} />

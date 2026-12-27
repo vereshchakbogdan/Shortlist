@@ -151,12 +151,12 @@ describe('lists', () => {
 })
 
 describe('privacy', () => {
-  test('private lists are hidden, link lists open only by id', async () => {
-    const [priv, link] = [await newList('alice', { visibility: 'private' }), await newList('alice', { visibility: 'link' })]
+  test('private lists are hidden, public ones are open', async () => {
+    const [priv, open] = [await newList('alice', { visibility: 'private' }), await newList('alice')]
     assert.equal((await api('bob', 'GET', `/lists/${priv}`)).status, 404)
-    assert.equal((await api('bob', 'GET', `/lists/${link}`)).status, 200)
+    assert.equal((await api('bob', 'GET', `/lists/${open}`)).status, 200)
     const id = await idOf('alice')
-    assert.equal((await api<Profile>('bob', 'GET', `/users/${id}`)).data.lists.length, 0)
+    assert.equal((await api<Profile>('bob', 'GET', `/users/${id}`)).data.lists.length, 1)
     assert.equal((await api<Profile>('alice', 'GET', `/users/${id}`)).data.lists.length, 2)
   })
 

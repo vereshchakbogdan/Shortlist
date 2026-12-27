@@ -10,7 +10,7 @@ import { Cell, MultilineButton, PlusIcon, RegularButton, SectionList, ShareIcon,
 import { Ranking } from './ranking.tsx'
 import { BioSheet, ListSheet, RateSheet, type RateTarget } from './sheets.tsx'
 import { share } from './telegram.ts'
-import { ENTRIES, FOLLOWERS, KIND_LABEL, LISTS, plural, RATINGS, SEARCH_HINT, SUBTITLE_HINT, VISIBILITY_LABEL } from './text.ts'
+import { ENTRIES, FOLLOWERS, KIND_LABEL, LISTS, plural, RATINGS, SEARCH_HINT, SUBTITLE_HINT } from './text.ts'
 import tmdbLogo from './tmdb.svg'
 import { Avatar, Cover, Empty, Pending, useAction } from './ui.tsx'
 
@@ -70,7 +70,7 @@ function ListCell({ list, onOpen }: { list: ListSummary; onOpen: () => void }) {
   const about = [
     `${list.count} ${plural(list.count, ENTRIES)}`,
     list.kind && KIND_LABEL[list.kind].toLowerCase(),
-    list.visibility !== 'public' && VISIBILITY_LABEL[list.visibility].toLowerCase(),
+    list.visibility === 'private' && 'приватный',
   ]
   const covers = list.covers.length ? list.covers : [{ kind: 'other' as const, title: list.title, cover: null }]
   return (
@@ -219,7 +219,7 @@ export function ListScreen({ me, open, id, onDeleted }: ScreenProps & { id: stri
   const link = list.visibility !== 'private' && deepLink(me, `l_${id}`)
   const details = [
     `${items.length} ${plural(items.length, ENTRIES)}`,
-    mine && (list.visibility === 'public' ? 'виден всем' : VISIBILITY_LABEL[list.visibility].toLowerCase()),
+    mine && (list.visibility === 'private' ? 'приватный' : 'виден всем'),
   ]
   const add = () => open({ name: 'add', list: { id, title: list.title, kind: list.kind } })
 

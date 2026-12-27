@@ -98,6 +98,8 @@ export function createStore(path: string) {
   const db = new DatabaseSync(path)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
   db.exec(SCHEMA)
+  // Lists used to have a third setting, open by link only. Closing them is the safe reading of it.
+  db.exec("UPDATE lists SET visibility = 'private' WHERE visibility = 'link'")
 
   const all = <T>(sql: string, params: Record<string, SQLInputValue> = {}) =>
     db.prepare(sql).all(params) as unknown as T[]

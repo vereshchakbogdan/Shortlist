@@ -1,7 +1,7 @@
 export const KINDS = ['movie', 'tv', 'music', 'book', 'game', 'other'] as const
 export type Kind = (typeof KINDS)[number]
 
-export const VISIBILITIES = ['public', 'link', 'private'] as const
+export const VISIBILITIES = ['public', 'private'] as const
 export type Visibility = (typeof VISIBILITIES)[number]
 
 /** How a list is ranked: by the owner's scores, or by hand. */
