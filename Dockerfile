@@ -9,10 +9,10 @@ FROM node:24-slim
 WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data
 COPY package*.json ./
-RUN npm ci --omit=dev && mkdir /data && chown node /data
+RUN npm ci --omit=dev
+COPY start.sh ./
 COPY server ./server
 COPY shared ./shared
 COPY --from=build /app/dist ./dist
-USER node
 EXPOSE 3000
-CMD ["node", "server/index.ts"]
+CMD ["sh", "start.sh"]
