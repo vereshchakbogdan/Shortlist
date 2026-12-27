@@ -30,14 +30,6 @@ function useDebounced<T>(value: T, ms: number) {
   return settled
 }
 
-function Title({ children }: { children: ReactNode }) {
-  return (
-    <Text as="h1" className="title" apple={{ variant: 'largeTitle', weight: 'bold' }} material={{ variant: 'largeTitle', weight: 'medium' }}>
-      {children}
-    </Text>
-  )
-}
-
 /** The centred name, details and round actions on top of a profile or a list. */
 function Hero({ picture, title, details, text, children }: {
   picture?: ReactNode
@@ -258,7 +250,6 @@ export function TopScreen({ userId, userName, kind, isMe }: { userId: string; us
   if (!items) return <Pending error={error} onRetry={reload} />
   return (
     <>
-      <Title>{KIND_LABEL[kind]}</Title>
       <SectionList>
         <SectionList.Item header={isMe ? 'Мой топ' : `Топ: ${userName}`}>
           <Ranking items={items} mine={isMe} onOpen={(item) => setRating({ item })} />
@@ -374,7 +365,6 @@ export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' |
 
   return (
     <>
-      <Title>{list ? 'Добавить' : 'Оценить'}</Title>
       {list && <Text as="p" className="hint subtitle" variant="subheadline1" weight="regular">В список «{list.title}»</Text>}
       <div className="search">
         <TextField
@@ -473,7 +463,6 @@ export function PeopleScreen({ me, open }: ScreenProps) {
 
   return (
     <>
-      <Title>Люди</Title>
       <div className="search">
         <TextField
           type="search"

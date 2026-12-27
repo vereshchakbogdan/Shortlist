@@ -3,7 +3,8 @@ import type { Kind, ListDetail, Me } from '../../shared/types.ts'
 import { useGet } from './api.ts'
 import { PanelHeader, SegmentedControl } from './kit'
 import { AddScreen, FeedScreen, ListScreen, PeopleScreen, ProfileScreen, TopScreen } from './screens.tsx'
-import { goBack, hasNativeBack, startParam, useBack } from './telegram.ts'
+import { goBack, startParam, useBack } from './telegram.ts'
+import { KIND_LABEL } from './text.ts'
 import { Pending } from './ui.tsx'
 
 export type Screen =
@@ -17,6 +18,13 @@ export type Screen =
 
 /** The two screens everything else opens from. */
 const ROOTS = [{ name: 'me' }, { name: 'feed' }] satisfies Screen[]
+
+/** The name next to the back arrow; profiles and lists carry their own big one instead. */
+function barTitle(screen: Screen) {
+  if (screen.name === 'add') return screen.list ? 'Добавить' : 'Оценить'
+  if (screen.name === 'people') return 'Люди'
+  if (screen.name === 'top') return KIND_LABEL[screen.kind]
+}
 
 /** Deep links look like `u_<user id>` and `l_<list id>`. */
 function initialStack(): Screen[] {
@@ -57,10 +65,16 @@ function Shell({ me }: { me: Me }) {
 
   const props = { me, open }
   const key = JSON.stringify(screen)
+  const title = barTitle(screen)
   return (
     <>
-      {depth > 1 && !hasNativeBack && <PanelHeader pin="sticky" left={<PanelHeader.BackIcon />} onLeft={goBack} />}
-      <main>
+      {/* Telegram's own back button stays on too: without it Android's back gesture would close the app. */}
+      {depth > 1 && (
+        <PanelHeader pin="sticky" left={<PanelHeader.BackIcon />} onLeft={goBack}>
+          {title && <span role="heading" aria-level={1}>{title}</span>}
+        </PanelHeader>
+      )}
+      <main className={depth > 1 ? 'under-bar' : undefined}>
         {depth === 1 && (
           <nav className="roots">
             <SegmentedControl

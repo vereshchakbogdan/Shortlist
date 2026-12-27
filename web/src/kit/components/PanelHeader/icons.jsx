@@ -7,16 +7,22 @@ import ArrowLeftIcon from "../../icons/24/Arrow Left.svg?react"
 import MaterialXmarkIcon from "../../icons/24/Xmark.svg?react"
 import MaterialDotsIcon from "../../icons/24/Elipsis.svg?react"
 
-const platformIcon = (Apple, Material) => {
+const platformIcon = (Apple, Material, label) => {
     const PlatformIcon = () => {
         const { isApple } = useSkin()
 
-        return isApple ? <Apple /> : <Material />
+        const Icon = isApple ? Apple : Material
+
+        return <Icon role="img" aria-label={label} />
     }
 
     return PlatformIcon
 }
 
-export const BackIcon = platformIcon(ChevronLeftIcon, ArrowLeftIcon)
-export const CloseIcon = platformIcon(AppleXmarkIcon, MaterialXmarkIcon)
+export const BackIcon = platformIcon(ChevronLeftIcon, ArrowLeftIcon, "Назад")
+export const CloseIcon = platformIcon(
+    AppleXmarkIcon,
+    MaterialXmarkIcon,
+    "Закрыть"
+)
 export const MoreIcon = platformIcon(AppleEllipsisIcon, MaterialDotsIcon)

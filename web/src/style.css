@@ -15,8 +15,7 @@ main {
 
 /* The long selector outranks the kit resetting the colour of its Text. */
 .hint, :root body .hint[variant] { color: var(--tg-theme-subtitle-text-color); }
-.title { padding: 12px 16px 8px; }
-.subtitle { padding: 0 16px 8px; margin-top: -4px; overflow-wrap: anywhere; }
+.subtitle { padding: 0 16px 8px; overflow-wrap: anywhere; }
 .search { padding: 4px var(--page-padding) 0; }
 .credit { display: grid; justify-items: center; gap: 8px; padding: 24px 32px; text-align: center; text-wrap: balance; }
 .loading { display: flex; justify-content: center; padding: 48px 0; }
@@ -26,6 +25,8 @@ main {
 
 /* ---- profile and list headers */
 .hero { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px var(--page-padding) 4px; text-align: center; overflow-wrap: anywhere; }
+/* The bar with the back arrow already leaves enough air above. */
+.under-bar, .under-bar .hero { padding-top: 0; }
 .hero h1 { margin-top: 8px; text-wrap: balance; }
 .hero-text { margin-top: 6px; white-space: pre-line; }
 .actions { display: flex; align-self: stretch; gap: 8px; margin-top: 16px; }

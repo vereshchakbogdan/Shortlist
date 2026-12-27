@@ -37,7 +37,7 @@ export const startParam = tg?.initDataUnsafe.start_param ?? query.get('startapp'
 const devName = query.get('dev')
 export const authorization = tg ? `tma ${tg.initData}` : devName ? `dev ${devName}` : null
 
-export const hasNativeBack = supports('6.1')
+const hasNativeBack = supports('6.1')
 
 /** Which look the UI kit takes: iOS and macOS get Apple's, everyone else Material. */
 export const platform = tg?.platform ?? query.get('platform') ?? 'ios'
