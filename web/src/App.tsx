@@ -3,7 +3,7 @@ import type { Kind, ListDetail, Me } from '../../shared/types.ts'
 import { useGet } from './api.ts'
 import { PanelHeader, SegmentedControl } from './kit'
 import { AddScreen, FeedScreen, ListScreen, PeopleScreen, ProfileScreen, TopScreen } from './screens.tsx'
-import { goBack, startParam, useBack } from './telegram.ts'
+import { startParam } from './telegram.ts'
 import { KIND_LABEL } from './text.ts'
 import { Pending } from './ui.tsx'
 
@@ -56,7 +56,6 @@ function Shell({ me }: { me: Me }) {
     setStack([next])
   }
   const leave = () => setStack((s) => s.slice(0, -1))
-  useBack(leave, depth > 1)
 
   // Going back lands where the person left off.
   useLayoutEffect(() => {
@@ -68,9 +67,8 @@ function Shell({ me }: { me: Me }) {
   const title = barTitle(screen)
   return (
     <>
-      {/* Telegram's own back button stays on too: without it Android's back gesture would close the app. */}
       {depth > 1 && (
-        <PanelHeader pin="sticky" left={<PanelHeader.BackIcon />} onLeft={goBack}>
+        <PanelHeader pin="sticky" left={<PanelHeader.BackIcon />} onLeft={leave}>
           {title && <span role="heading" aria-level={1}>{title}</span>}
         </PanelHeader>
       )}

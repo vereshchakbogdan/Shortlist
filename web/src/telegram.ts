@@ -1,5 +1,3 @@
-import { useEffect, useRef } from 'react'
-
 /** The part of window.Telegram.WebApp this app uses. */
 interface WebApp {
   initData: string
@@ -17,7 +15,6 @@ interface WebApp {
   onEvent(event: string, fn: () => void): void
   openTelegramLink(url: string): void
   showConfirm(message: string, cb: (ok: boolean) => void): void
-  BackButton: { show(): void; hide(): void; onClick(fn: () => void): void }
   HapticFeedback: {
     selectionChanged(): void
     notificationOccurred(type: 'success' | 'error' | 'warning'): void
@@ -36,8 +33,6 @@ export const startParam = tg?.initDataUnsafe.start_param ?? query.get('startapp'
 /** Outside Telegram, `?dev=alice` signs in as a test user if the server runs with DEV_AUTH=1. */
 const devName = query.get('dev')
 export const authorization = tg ? `tma ${tg.initData}` : devName ? `dev ${devName}` : null
-
-const hasNativeBack = supports('6.1')
 
 /** Which look the UI kit takes: iOS and macOS get Apple's, everyone else Material. */
 export const platform = tg?.platform ?? query.get('platform') ?? 'ios'
@@ -61,7 +56,6 @@ export function initTelegram() {
   tg?.expand()
   // Otherwise dragging a row down would drag the whole app away.
   if (supports('7.7')) tg!.disableVerticalSwipes()
-  if (hasNativeBack) tg!.BackButton.onClick(goBack)
   tg?.ready()
 }
 
@@ -79,33 +73,4 @@ export function share(url: string, text: string) {
   const link = `https://t.me/share/url?${new URLSearchParams({ url, text })}`
   if (tg) tg.openTelegramLink(link)
   else window.open(link, '_blank', 'noopener')
-}
-
-// Anything that "back" should dismiss (a screen, a sheet) stacks a handler here; the top one wins.
-const backHandlers: { current: () => void }[] = []
-
-export function goBack() {
-  backHandlers.at(-1)?.current()
-}
-
-function syncBackButton() {
-  if (!hasNativeBack) return
-  if (backHandlers.length) tg!.BackButton.show()
-  else tg!.BackButton.hide()
-}
-
-export function useBack(handler: () => void, active = true) {
-  const ref = useRef(handler)
-  useEffect(() => {
-    ref.current = handler
-  })
-  useEffect(() => {
-    if (!active) return
-    backHandlers.push(ref)
-    syncBackButton()
-    return () => {
-      backHandlers.splice(backHandlers.indexOf(ref), 1)
-      syncBackButton()
-    }
-  }, [active])
 }

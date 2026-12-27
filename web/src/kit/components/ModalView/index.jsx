@@ -5,7 +5,7 @@ import * as m from "motion/react-m"
 import { AnimatePresence } from "motion/react"
 import * as styles from "./ModalView.module.scss"
 
-import WebApp, { BackButton, lockVerticalSwipes } from "../../lib/twa"
+import WebApp, { lockVerticalSwipes } from "../../lib/twa"
 
 import ModalPage, { parsePages } from "./ModalPage"
 import TrayPages from "./TrayPages"
@@ -113,7 +113,7 @@ const ModalView = ({
         }
     }, [isOpen])
 
-    // Escape mirrors the BackButton: pop first, close from the root page.
+    // Escape pops first, close from the root page.
     useEffect(() => {
         if (!isOpen) return
         const onKeyDown = (event) => {
@@ -160,7 +160,6 @@ const ModalView = ({
         <AnimatePresence>
             {isOpen && (
                 <>
-                    <BackButton onClick={canPop ? pop : onClose} />
                     <m.div
                         className={overlayClass}
                         {...overlayMotion}
