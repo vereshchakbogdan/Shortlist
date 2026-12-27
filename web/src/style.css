@@ -29,6 +29,8 @@ main {
   margin: 0 auto;
   --bottom-clearance: calc(16px + env(safe-area-inset-bottom));
 }
+/* Messages at the bottom stay above the tabs. */
+body:has(.tabs) { --bottom-clearance: calc(92px + env(safe-area-inset-bottom)); }
 .over-tabs { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
 
 /* ---- profile and list headers */

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, test } from 'node:test'
-import type { FeedEvent, ListDetail, Me, Profile, RankedItem, SearchHit, UserCard } from '../../shared/types.ts'
+import type { FeedEvent, ListDetail, Me, MyItem, Profile, RankedItem, SearchHit, UserCard } from '../../shared/types.ts'
 import { createApp } from '../app.ts'
 import { verifyInitData } from '../auth.ts'
 import { createCatalog } from '../catalog.ts'
@@ -179,6 +183,55 @@ describe('privacy', () => {
     await api('alice', 'POST', `/lists/${open}/items`, { id: item })
     assert.deepEqual(await seen('bob'), [1, 1, 1])
   })
+
+  test('a private rating is seen by its owner only, everywhere', async () => {
+    const id = await idOf('alice')
+    const list = await newList('alice')
+    const item = await add('alice', list, 'Тайное')
+    const set = (isPrivate: boolean) => api('alice', 'PUT', `/ratings/${item}`, { score: 3, note: 'стыдно', isPrivate })
+    const seen = async (who: string) => {
+      const profile = (await api<Profile>(who, 'GET', `/users/${id}`)).data
+      const [entry] = (await api<ListDetail>(who, 'GET', `/lists/${list}`)).data.items
+      const top = (await api<RankedItem[]>(who, 'GET', `/users/${id}/top/movie`)).data
+      return [profile.stats.ratings, profile.tops.length, top.length, entry.score, entry.note]
+    }
+    const inFeed = async (who: string) => (await api<FeedEvent[]>(who, 'GET', '/feed')).data.some((e) => e.type === 'rating')
+
+    await set(true)
+    assert.deepEqual(await seen('bob'), [0, 0, 0, null, ''])
+    assert.deepEqual(await seen('alice'), [1, 1, 1, 3, 'стыдно'])
+    assert.equal((await api<UserCard[]>('bob', 'GET', '/users?q=alice')).data[0].ratings, 0)
+    assert.deepEqual([await inFeed('bob'), await inFeed('alice')], [false, false])
+    assert.equal((await api<MyItem>('alice', 'POST', '/items', { id: item })).data.myPrivate, true)
+    assert.equal((await api<MyItem>('bob', 'POST', '/items', { id: item })).data.myPrivate, false)
+
+    await set(false)
+    assert.deepEqual(await seen('bob'), [1, 1, 1, 3, 'стыдно'])
+    assert.equal(await inFeed('bob'), true)
+  })
+
+  test('a database from before private ratings opens with its ratings public', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shortlist-'))
+    try {
+      const path = join(dir, 'old.db')
+      const first = createStore(path)
+      const { id } = first.signIn({ tgId: 1, name: 'А', username: null, photo: null })
+      const item = first.putItem({ ref: 'x', kind: 'movie', title: 'Дюна', subtitle: '', cover: null })
+      first.rate(id, item, 9, '')
+      first.close()
+      const raw = new DatabaseSync(path)
+      raw.exec('ALTER TABLE ratings DROP COLUMN private')
+      raw.close()
+
+      const later = createStore(path)
+      assert.equal(later.feed('someone', 10).length, 1)
+      later.rate(id, item, 9, '', true)
+      assert.equal(later.feed('someone', 10).length, 0)
+      later.close()
+    } finally {
+      rmSync(dir, { recursive: true })
+    }
+  })
 })
 
 describe('people', () => {
@@ -204,23 +257,15 @@ describe('feed', () => {
   const feed = async (who: string) =>
     (await api<FeedEvent[]>(who, 'GET', '/feed')).data.map((e) => (e.type === 'rating' ? `${e.item.title} ${e.item.score}` : e.list.title))
 
-  test('shows ratings and public lists of followed people only', async () => {
+  test('shows everyone the public ratings and lists of everyone', async () => {
     const [open, secret] = [await newList('alice', { title: 'Открытый' }), await newList('alice', { title: 'Тайный', visibility: 'private' })]
     await newList('alice', { title: 'Пустой' })
     await rate('alice', await add('alice', open, 'Дюна'), 9)
     await rate('alice', await add('alice', secret, 'Скрытое'), 10)
-    assert.deepEqual(await feed('bob'), [])
-
-    await api('bob', 'PUT', `/users/${await idOf('alice')}/follow`)
-    assert.deepEqual((await feed('bob')).sort(), ['Дюна 9', 'Открытый'])
-    assert.deepEqual(await feed('alice'), [])
-
-    await api('bob', 'DELETE', `/users/${await idOf('alice')}/follow`)
-    assert.deepEqual(await feed('bob'), [])
+    for (const who of ['bob', 'alice']) assert.deepEqual((await feed(who)).sort(), ['Дюна 9', 'Открытый'])
   })
 
   test('puts the newest first and respects the limit', async () => {
-    await api('bob', 'PUT', `/users/${await idOf('alice')}/follow`)
     const items = []
     for (const title of ['Первый', 'Второй']) {
       items.push((await api('alice', 'POST', '/items', manual(title))).data.id)

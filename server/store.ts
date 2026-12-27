@@ -33,8 +33,10 @@ CREATE TABLE IF NOT EXISTS ratings (
   score INTEGER NOT NULL CHECK (score BETWEEN 1 AND 10),
   note TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL,
+  private INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, item_id)
 ) STRICT;
+CREATE INDEX IF NOT EXISTS ratings_by_time ON ratings(updated_at);
 
 CREATE TABLE IF NOT EXISTS lists (
   id TEXT PRIMARY KEY,
@@ -47,6 +49,7 @@ CREATE TABLE IF NOT EXISTS lists (
   updated_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS lists_by_user ON lists(user_id, updated_at);
+CREATE INDEX IF NOT EXISTS lists_by_time ON lists(updated_at);
 
 CREATE TABLE IF NOT EXISTS list_items (
   list_id TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
@@ -84,22 +87,33 @@ const ITEM_COLS = 'i.id, i.kind, i.title, i.subtitle, i.cover'
 const LIST_COLS = `l.id, l.title, l.kind, l.visibility, l.sort,
   (SELECT COUNT(*) FROM list_items li WHERE li.list_id = l.id) AS count`
 
+/** The viewer's own rating of an item. Expects alias m (their ratings). */
+const MY_COLS = "m.score AS myScore, COALESCE(m.note, '') AS myNote, COALESCE(m.private, 0) AS myPrivate"
+
 /**
- * A rating shows on the profile unless its owner keeps the item only in non-public lists:
- * otherwise scoring something in a private list would leak it. Expects aliases r (ratings), :viewer, :owner.
+ * A rating is public unless its owner made it private or keeps the item only in private lists:
+ * otherwise scoring something in a private list would leak it. Expects alias r (ratings).
  */
-const RATING_VISIBLE = `(
-  :viewer = :owner
-  OR EXISTS (SELECT 1 FROM list_items li JOIN lists l ON l.id = li.list_id
+const RATING_PUBLIC = `r.private = 0 AND (
+  EXISTS (SELECT 1 FROM list_items li JOIN lists l ON l.id = li.list_id
              WHERE li.item_id = r.item_id AND l.user_id = r.user_id AND l.visibility = 'public')
   OR NOT EXISTS (SELECT 1 FROM list_items li JOIN lists l ON l.id = li.list_id
                  WHERE li.item_id = r.item_id AND l.user_id = r.user_id)
 )`
+/** The same, except that people see all of their own. Expects also :viewer. */
+const RATING_VISIBLE = `(r.user_id = :viewer OR (${RATING_PUBLIC}))`
+
+/** SQLite has no booleans. */
+const withFlags = <T extends MyItem>(row: T): T => ({ ...row, myPrivate: !!row.myPrivate })
 
 export function createStore(path: string) {
   const db = new DatabaseSync(path)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
   db.exec(SCHEMA)
+  // Databases from before ratings could be private.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('ratings') WHERE name = 'private'").get()) {
+    db.exec('ALTER TABLE ratings ADD COLUMN private INTEGER NOT NULL DEFAULT 0')
+  }
   // Lists used to have a third setting, open by link only. Closing them is the safe reading of it.
   db.exec("UPDATE lists SET visibility = 'private' WHERE visibility = 'link'")
 
@@ -125,32 +139,32 @@ export function createStore(path: string) {
 
   const getUser = (id: string) => get<User>(`SELECT ${USER_COLS} FROM users u WHERE u.id = :id`, { id })
 
-  function listSummaries(owner: string, onlyPublic: boolean): ListSummary[] {
+  function listSummaries(owner: string, viewer: string): ListSummary[] {
     const lists = all<Omit<ListSummary, 'covers'> & { sort: Sort }>(
-      `SELECT ${LIST_COLS} FROM lists l WHERE l.user_id = :owner ${onlyPublic ? "AND l.visibility = 'public'" : ''}
+      `SELECT ${LIST_COLS} FROM lists l WHERE l.user_id = :owner ${owner === viewer ? '' : "AND l.visibility = 'public'"}
        ORDER BY l.updated_at DESC`,
       { owner },
     )
-    return lists.map(({ sort, ...l }) => ({ ...l, covers: rankedListItems(l.id, sort, owner, owner, 3) }))
+    return lists.map(({ sort, ...l }) => ({ ...l, covers: rankedListItems(l.id, sort, owner, viewer, 3) }))
   }
 
   function rankedListItems(listId: string, sort: Sort, owner: string, viewer: string, limit = -1) {
     return all<RankedItem>(
-      `SELECT ${ITEM_COLS}, r.score, COALESCE(r.note, '') AS note, m.score AS myScore, COALESCE(m.note, '') AS myNote
+      `SELECT ${ITEM_COLS}, r.score, COALESCE(r.note, '') AS note, ${MY_COLS}
        FROM list_items li
        JOIN items i ON i.id = li.item_id
-       LEFT JOIN ratings r ON r.item_id = i.id AND r.user_id = :owner
+       LEFT JOIN ratings r ON r.item_id = i.id AND r.user_id = :owner AND (r.private = 0 OR :owner = :viewer)
        LEFT JOIN ratings m ON m.item_id = i.id AND m.user_id = :viewer
        WHERE li.list_id = :listId
        ORDER BY ${sort === 'score' ? 'r.score DESC NULLS LAST,' : ''} li.position
        LIMIT :limit`,
       { listId, owner, viewer, limit },
-    )
+    ).map(withFlags)
   }
 
   function topItems(owner: string, viewer: string, kind: Kind, limit: number) {
     return all<RankedItem>(
-      `SELECT ${ITEM_COLS}, r.score, r.note, m.score AS myScore, COALESCE(m.note, '') AS myNote
+      `SELECT ${ITEM_COLS}, r.score, r.note, ${MY_COLS}
        FROM ratings r
        JOIN items i ON i.id = r.item_id
        LEFT JOIN ratings m ON m.item_id = i.id AND m.user_id = :viewer
@@ -158,7 +172,7 @@ export function createStore(path: string) {
        ORDER BY r.score DESC, r.updated_at DESC, i.id
        LIMIT :limit`,
       { owner, viewer, kind, limit },
-    )
+    ).map(withFlags)
   }
 
   return {
@@ -189,8 +203,7 @@ export function createStore(path: string) {
       const q = query.trim().toLowerCase().replace(/^@/, '')
       const rows = all<Omit<UserCard, 'following'> & { following: number }>(
         `SELECT ${USER_COLS}, f.follower_id IS NOT NULL AS following,
-                (SELECT COUNT(*) FROM ratings r WHERE r.user_id = u.id
-                   AND ${RATING_VISIBLE.replaceAll(':owner', 'u.id')}) AS ratings
+                (SELECT COUNT(*) FROM ratings r WHERE r.user_id = u.id AND ${RATING_VISIBLE}) AS ratings
          FROM users u
          LEFT JOIN follows f ON f.followee_id = u.id AND f.follower_id = :viewer
          WHERE ${q ? "u.id <> :viewer AND instr(u.search, :q) > 0" : "f.follower_id IS NOT NULL AND :q = ''"}
@@ -200,30 +213,28 @@ export function createStore(path: string) {
       return rows.map((r) => ({ ...r, following: !!r.following }))
     },
 
-    /** What the people the viewer follows did lately, newest first. */
+    /** What everyone did lately, newest first. Private things stay out even for their owner, so the feed shows what others see. */
     feed(viewer: string, limit: number): FeedEvent[] {
       const ratings = all<RankedItem & { at: number; userId: string }>(
-        `SELECT r.updated_at AS at, r.user_id AS userId, ${ITEM_COLS}, r.score, r.note,
-                m.score AS myScore, COALESCE(m.note, '') AS myNote
-         FROM follows f
-         JOIN ratings r ON r.user_id = f.followee_id
+        `SELECT r.updated_at AS at, r.user_id AS userId, ${ITEM_COLS}, r.score, r.note, ${MY_COLS}
+         FROM ratings r
          JOIN items i ON i.id = r.item_id
          LEFT JOIN ratings m ON m.item_id = i.id AND m.user_id = :viewer
-         WHERE f.follower_id = :viewer AND ${RATING_VISIBLE.replaceAll(':owner', 'r.user_id')}
+         WHERE ${RATING_PUBLIC}
          ORDER BY r.updated_at DESC LIMIT :limit`,
         { viewer, limit },
       )
       const lists = all<Omit<ListSummary, 'covers'> & { sort: Sort; at: number; userId: string }>(
         `SELECT l.updated_at AS at, l.user_id AS userId, ${LIST_COLS}
-         FROM follows f JOIN lists l ON l.user_id = f.followee_id
-         WHERE f.follower_id = :viewer AND l.visibility = 'public'
+         FROM lists l
+         WHERE l.visibility = 'public'
            AND EXISTS (SELECT 1 FROM list_items li WHERE li.list_id = l.id)
          ORDER BY l.updated_at DESC LIMIT :limit`,
-        { viewer, limit },
+        { limit },
       )
       const users = new Map([...ratings, ...lists].map(({ userId }) => [userId, getUser(userId)!]))
       return [
-        ...ratings.map(({ at, userId, ...item }) => ({ type: 'rating' as const, at, user: users.get(userId)!, item })),
+        ...ratings.map(({ at, userId, ...item }) => ({ type: 'rating' as const, at, user: users.get(userId)!, item: withFlags(item) })),
         ...lists.map(({ at, userId, sort, ...l }) => ({
           type: 'list' as const, at, user: users.get(userId)!,
           list: { ...l, covers: rankedListItems(l.id, sort, userId, viewer, 3) },
@@ -250,7 +261,7 @@ export function createStore(path: string) {
         const total = totals.find((t) => t.kind === kind)?.total
         return total ? [{ kind, total, items: topItems(owner, viewer, kind, 5) }] : []
       })
-      const lists = listSummaries(owner, !mine)
+      const lists = listSummaries(owner, viewer)
       const { followers } = get<{ followers: number }>(
         'SELECT COUNT(*) AS followers FROM follows WHERE followee_id = :owner', { owner })!
       return {
@@ -277,19 +288,21 @@ export function createStore(path: string) {
     },
 
     myItem: (userId: string, itemId: string) =>
-      get<MyItem>(
-        `SELECT ${ITEM_COLS}, m.score AS myScore, COALESCE(m.note, '') AS myNote
+      withFlags(get<MyItem>(
+        `SELECT ${ITEM_COLS}, ${MY_COLS}
          FROM items i LEFT JOIN ratings m ON m.item_id = i.id AND m.user_id = :userId WHERE i.id = :itemId`,
         { userId, itemId },
-      ),
+      )!),
 
     getItem: (id: string) => get<Item>(`SELECT ${ITEM_COLS} FROM items i WHERE i.id = :id`, { id }),
 
-    rate: (userId: string, itemId: string, score: number, note: string) =>
+    rate: (userId: string, itemId: string, score: number, note: string, isPrivate = false) =>
       run(
-        `INSERT INTO ratings VALUES (:userId, :itemId, :score, :note, :now)
-         ON CONFLICT DO UPDATE SET score = excluded.score, note = excluded.note, updated_at = excluded.updated_at`,
-        { userId, itemId, score, note, now: Date.now() },
+        `INSERT INTO ratings (user_id, item_id, score, note, updated_at, private)
+         VALUES (:userId, :itemId, :score, :note, :now, :isPrivate)
+         ON CONFLICT DO UPDATE SET score = excluded.score, note = excluded.note,
+           updated_at = excluded.updated_at, private = excluded.private`,
+        { userId, itemId, score, note, now: Date.now(), isPrivate: Number(isPrivate) },
       ),
 
     unrate: (userId: string, itemId: string) =>

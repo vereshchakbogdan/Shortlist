@@ -28,6 +28,8 @@ export interface Item {
 export interface MyItem extends Item {
   myScore: number | null
   myNote: string
+  /** Only they can see their score and note. */
+  myPrivate: boolean
 }
 
 /** An item as ranked by some person, who may or may not be the viewer. */
@@ -89,7 +91,7 @@ export interface Me {
   searchable: Kind[]
 }
 
-/** Something a followed person did: scored an item, or changed a public list. */
+/** Something a person did in the open: scored an item, or changed a public list. */
 export type FeedEvent = { at: number; user: User } & (
   | { type: 'rating'; item: RankedItem }
   | { type: 'list'; list: ListSummary }

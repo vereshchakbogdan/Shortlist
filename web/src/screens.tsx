@@ -195,7 +195,7 @@ function groupByPerson(events: FeedEvent[]) {
 }
 
 /** Ratings with a note get a card each; two or more bare ones share a row of posters. */
-function FeedRatings({ items, onOpen }: { items: RankedItem[]; onOpen: (item: RankedItem) => void }) {
+function FeedRatings({ items, mine, onOpen }: { items: RankedItem[]; mine: boolean; onOpen: (item: RankedItem) => void }) {
   const bare = items.filter((i) => !i.note)
   const posters = bare.length > 1 ? bare : []
   const cards = posters.length ? items.filter((i) => i.note) : items
@@ -211,7 +211,7 @@ function FeedRatings({ items, onOpen }: { items: RankedItem[]; onOpen: (item: Ra
           </span>
           <span className="feed-score">
             <Score value={item.score} />
-            {item.myScore !== null && <Text as="span" className="hint" variant="caption2" weight="regular">у вас {item.myScore}</Text>}
+            {!mine && item.myScore !== null && <Text as="span" className="hint" variant="caption2" weight="regular">у вас {item.myScore}</Text>}
           </span>
         </button>
       ))}
@@ -232,16 +232,15 @@ function FeedRatings({ items, onOpen }: { items: RankedItem[]; onOpen: (item: Ra
   )
 }
 
-export function FeedScreen({ open }: ScreenProps) {
+export function FeedScreen({ me, open }: ScreenProps) {
   const [limit, setLimit] = useState(50)
   const { data: events, error, pending, reload } = useGet<FeedEvent[]>(`/feed?limit=${limit}`)
   const [rating, setRating] = useState<RateTarget | null>(null)
-  const findPeople = () => open({ name: 'people' })
   if (!events) return <Pending error={error} onRetry={reload} />
   if (!events.length) {
     return (
-      <Empty title="В ленте пока пусто" description="Здесь появятся новые оценки и списки тех, на кого вы подписаны.">
-        <RegularButton variant="filled" label="Найти друзей" isFill onClick={findPeople} />
+      <Empty title="В ленте пока пусто" description="Здесь видно, что оценивают и собирают в списки все в Shortlist. Начните первым.">
+        <RegularButton variant="filled" label="Поставить оценку" isFill onClick={() => open({ name: 'add' })} />
       </Empty>
     )
   }
@@ -249,8 +248,8 @@ export function FeedScreen({ open }: ScreenProps) {
     <>
       <SectionList>
         <SectionList.Item>
-          <Cell as="button" type="button" end={<Cell.Part type="Chevron" />} onClick={findPeople}>
-            <Cell.Text title="Друзья и подписки" />
+          <Cell as="button" type="button" end={<Cell.Part type="Chevron" />} onClick={() => open({ name: 'people' })}>
+            <Cell.Text title="Найти людей" />
           </Cell>
         </SectionList.Item>
         {groupByPerson(events).map((group) => {
@@ -266,7 +265,7 @@ export function FeedScreen({ open }: ScreenProps) {
               <Cell as="button" type="button" start={<Avatar user={user} />} end={<Cell.Part type="Chevron" />} onClick={() => open({ name: 'user', id: user.id })}>
                 <Cell.Text title={user.name} description={`${done} · ${ago(at)}`} bold />
               </Cell>
-              <FeedRatings items={ratings} onOpen={(item) => setRating({ item })} />
+              <FeedRatings items={ratings} mine={user.id === me.user.id} onOpen={(item) => setRating({ item })} />
               {lists.map((list) => (
                 <ListCell key={list.id} list={list} onOpen={() => open({ name: 'list', id: list.id })} />
               ))}
@@ -488,7 +487,7 @@ export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' |
         target={chosen}
         onClose={() => setChosen(null)}
         onSaved={(item) => {
-          snackbar.show({ title: `«${item.title}» сохранено`, position: 'top' })
+          snackbar.show({ title: `«${item.title}» сохранено` })
           clear()
         }}
       />
@@ -534,11 +533,11 @@ export function PeopleScreen({ me, open }: ScreenProps) {
         </SectionList>
       ) : (
         <Empty
-          title={query ? 'Никого не нашли' : 'Подписок пока нет'}
-          description={query ? 'Возможно, человек ещё не открывал Shortlist.' : 'Найдите друзей по имени или позовите их сюда.'}
+          title={query ? 'Никого не нашли' : 'Кого ищете?'}
+          description={query ? 'Возможно, человек ещё не открывал Shortlist.' : 'Введите имя или @username. Те, на кого вы подпишетесь, останутся здесь.'}
         >
-          {invite && (
-            <RegularButton variant="filled" label="Позвать друзей" isFill onClick={() => share(invite, 'Смотри мои топы и собирай свои в Shortlist')} />
+          {query && invite && (
+            <RegularButton variant="filled" label="Позвать в Shortlist" isFill onClick={() => share(invite, 'Смотри мои топы и собирай свои в Shortlist')} />
           )}
         </Empty>
       )}

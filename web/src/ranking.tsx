@@ -16,13 +16,14 @@ interface RowProps {
 
 function Row({ item, rank, mine, onOpen }: RowProps) {
   const lines = [item.subtitle, item.note].filter(Boolean)
+  const caption = mine ? item.myPrivate && 'приватная' : item.myScore !== null && `у вас ${item.myScore}`
   return (
     <Cell
       as="button"
       type="button"
       onClick={() => onOpen(item)}
       start={<><span className="rank">{rank}</span><Cover item={item} /></>}
-      end={<Cell.End label={<Score value={item.score} />} caption={!mine && item.myScore !== null ? `у вас ${item.myScore}` : undefined} />}
+      end={<Cell.End label={<Score value={item.score} />} caption={caption || undefined} />}
     >
       <Cell.Text title={item.title} description={lines[0]} caption={lines[1]} bold />
     </Cell>

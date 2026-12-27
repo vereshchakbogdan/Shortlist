@@ -49,6 +49,7 @@ export function RateSheet({ target, onClose, onSaved }: {
 function RateForm({ item, addTo, removeFrom, onClose, onSaved }: RateTarget & { onClose: () => void; onSaved?: (item: MyItem) => void }) {
   const [score, setScore] = useState(item.myScore ?? 7)
   const [note, setNote] = useState(item.myNote)
+  const [isPrivate, setPrivate] = useState(item.myPrivate)
   const { busy, run } = useAction()
 
   const rated = item.myScore !== null
@@ -62,7 +63,7 @@ function RateForm({ item, addTo, removeFrom, onClose, onSaved }: RateTarget & { 
     })
   const save = (rating: 'set' | 'keep' | 'remove') =>
     finish(async () => {
-      if (rating === 'set') await api('PUT', `/ratings/${item.id}`, { score, note })
+      if (rating === 'set') await api('PUT', `/ratings/${item.id}`, { score, note, isPrivate })
       if (rating === 'remove') await api('DELETE', `/ratings/${item.id}`)
       if (addTo) await api('POST', `/lists/${addTo}/items`, { id: item.id })
     })
@@ -80,6 +81,11 @@ function RateForm({ item, addTo, removeFrom, onClose, onSaved }: RateTarget & { 
       </div>
       <div className="pad">
         <TextField label="Заметка: почему именно столько" value={note} onChange={setNote} multiline maxLength={500} />
+      </div>
+      <div>
+        <Cell.Switch value={isPrivate} onChange={() => setPrivate((on) => !on)}>
+          <Cell.Text title="Сделать приватной" description="Не показывать в ленте и профиле" />
+        </Cell.Switch>
       </div>
       <div className="pad buttons">
         <RegularButton variant="filled" label={rated ? `Сохранить ${score}` : `Поставить ${score}`} isFill isLoading={busy} onClick={() => save('set')} />

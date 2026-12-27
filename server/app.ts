@@ -36,7 +36,7 @@ const refSchema = z.union([
   z.object({ token: z.string().max(4000) }),
   z.object({ manual: z.object({ kind: kindSchema, title: text(200).min(1), subtitle: text(200) }) }),
 ])
-const ratingSchema = z.object({ score: z.number().int().min(1).max(10), note: text(500) })
+const ratingSchema = z.object({ score: z.number().int().min(1).max(10), note: text(500), isPrivate: z.boolean().default(false) })
 const orderSchema = z.object({ itemIds: z.array(z.string()).max(MAX_LIST_ITEMS) })
 const bioSchema = z.object({ bio: text(160) })
 
@@ -164,9 +164,9 @@ export function createApp({ store, catalog, botToken, devAuth, appLink }: AppOpt
   })
 
   app.put('/api/ratings/:itemId', async (c) => {
-    const { score, note } = await body(c, ratingSchema)
+    const { score, note, isPrivate } = await body(c, ratingSchema)
     if (!store.getItem(c.req.param('itemId'))) return fail(404, 'Запись не найдена')
-    store.rate(c.var.userId, c.req.param('itemId'), score, note)
+    store.rate(c.var.userId, c.req.param('itemId'), score, note, isPrivate)
     return c.body(null, 204)
   })
 
