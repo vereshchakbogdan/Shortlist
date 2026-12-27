@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
+import { afterEach, beforeEach, describe, test } from 'node:test'
+import type { ListDetail, Me, Profile, RankedItem, SearchHit, UserCard } from '../../shared/types.ts'
+import { createApp } from '../app.ts'
+import { verifyInitData } from '../auth.ts'
+import { createCatalog } from '../catalog.ts'
+import { createStore, type Store } from '../store.ts'
+
+const TOKEN = '123:test'
+const LIST = { title: 'Лучшее', description: '', kind: null, visibility: 'public', sort: 'score' }
+
+function initData(user: object, authDate = Math.floor(Date.now() / 1000), token = TOKEN) {
+  const params = new URLSearchParams({ auth_date: String(authDate), query_id: 'q', user: JSON.stringify(user) })
+  const check = [...params].map(([k, v]) => `${k}=${v}`).sort().join('\n')
+  const key = createHmac('sha256', 'WebAppData').update(token).digest()
+  params.set('hash', createHmac('sha256', key).update(check).digest('hex'))
+  return params.toString()
+}
+
+let store: Store
+let app: ReturnType<typeof createApp>
+const realFetch = globalThis.fetch
+
+beforeEach(() => {
+  store = createStore(':memory:')
+  app = createApp({
+    store,
+    catalog: createCatalog({ tmdbKey: 'short', secret: 's' }),
+    botToken: TOKEN,
+    devAuth: true,
+    appLink: () => null,
+  })
+})
+afterEach(() => {
+  store.close()
+  globalThis.fetch = realFetch
+})
+
+async function api<T = any>(who: string, method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> {
+  const res = await app.request(`/api${path}`, {
+    method,
+    headers: { authorization: `dev ${who}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  return { status: res.status, data: res.status === 204 ? null : await res.json() }
+}
+
+const idOf = async (who: string) => (await api<Me>(who, 'GET', '/me')).data.user.id
+const newList = async (who: string, over = {}) => (await api(who, 'POST', '/lists', { ...LIST, ...over })).data.id as string
+const manual = (title: string, kind = 'movie') => ({ manual: { kind, title, subtitle: '' } })
+const add = async (who: string, list: string, title: string, kind = 'movie') =>
+  (await api(who, 'POST', `/lists/${list}/items`, manual(title, kind))).data.item.id as string
+const rate = (who: string, item: string, score: number, note = '') => api(who, 'PUT', `/ratings/${item}`, { score, note })
+const titles = (items: RankedItem[]) => items.map((i) => i.title)
+
+describe('sign-in', () => {
+  const user = { id: 42, first_name: 'Аня', last_name: 'К', username: 'anya' }
+
+  test('accepts correctly signed launch data', () => {
+    assert.deepEqual(verifyInitData(initData(user), TOKEN), { tgId: 42, name: 'Аня К', username: 'anya', photo: null })
+  })
+
+  test('rejects tampering, a foreign bot and stale data', () => {
+    assert.equal(verifyInitData(initData(user).replace('42', '43'), TOKEN), null)
+    assert.equal(verifyInitData(initData(user, undefined, '999:other'), TOKEN), null)
+    assert.equal(verifyInitData(initData(user, Math.floor(Date.now() / 1000) - 90_000), TOKEN), null)
+    assert.equal(verifyInitData('', TOKEN), null)
+  })
+
+  test('keeps the same account when the Telegram name changes', async () => {
+    const me = async (u: object) =>
+      (await (await app.request('/api/me', { headers: { authorization: `tma ${initData(u)}` } })).json()) as Me
+    const before = await me(user)
+    const after = await me({ ...user, first_name: 'Анна' })
+    assert.equal(after.user.id, before.user.id)
+    assert.equal(after.user.name, 'Анна К')
+  })
+
+  test('refuses anonymous requests, and dev sign-in when it is off', async () => {
+    assert.equal((await app.request('/api/me')).status, 401)
+    const prod = createApp({ store, catalog: createCatalog({ secret: 's' }), botToken: TOKEN, appLink: () => null })
+    assert.equal((await prod.request('/api/me', { headers: { authorization: 'dev alice' } })).status, 401)
+  })
+})
+
+describe('lists', () => {
+  test('rank by score, unrated last', async () => {
+    const list = await newList('alice')
+    const a = await add('alice', list, 'A')
+    await add('alice', list, 'B')
+    const c = await add('alice', list, 'C')
+    await rate('alice', a, 7)
+    await rate('alice', c, 9, 'шедевр')
+    const { data } = await api<ListDetail>('alice', 'GET', `/lists/${list}`)
+    assert.deepEqual(titles(data.items), ['C', 'A', 'B'])
+    assert.equal(data.items[0].note, 'шедевр')
+  })
+
+  test('switching to manual keeps the visible order, then drag order sticks', async () => {
+    const list = await newList('alice')
+    const [a, b, c] = [await add('alice', list, 'A'), await add('alice', list, 'B'), await add('alice', list, 'C')]
+    await rate('alice', c, 10)
+    assert.equal((await api('alice', 'PUT', `/lists/${list}/order`, { itemIds: [a, b, c] })).status, 409)
+    await api('alice', 'PATCH', `/lists/${list}`, { ...LIST, sort: 'manual' })
+    const order = async () => titles((await api<ListDetail>('alice', 'GET', `/lists/${list}`)).data.items)
+    assert.deepEqual(await order(), ['C', 'A', 'B'])
+    await api('alice', 'PUT', `/lists/${list}/order`, { itemIds: [b, c, a] })
+    assert.deepEqual(await order(), ['B', 'C', 'A'])
+  })
+
+  test('adding twice keeps one entry', async () => {
+    const list = await newList('alice')
+    assert.equal(await add('alice', list, 'Дюна'), await add('alice', list, 'дюна'))
+    assert.equal((await api<ListDetail>('alice', 'GET', `/lists/${list}`)).data.items.length, 1)
+  })
+
+  test('a list for one category refuses the others', async () => {
+    const list = await newList('alice', { kind: 'book' })
+    assert.equal((await api('alice', 'POST', `/lists/${list}/items`, manual('X', 'movie'))).status, 409)
+    const mixed = await newList('alice')
+    await add('alice', mixed, 'X', 'movie')
+    assert.equal((await api('alice', 'PATCH', `/lists/${mixed}`, { ...LIST, kind: 'book' })).status, 409)
+  })
+
+  test('only the owner can change a list', async () => {
+    const list = await newList('alice')
+    const item = await add('alice', list, 'A')
+    for (const [method, path, body] of [
+      ['PATCH', '', LIST],
+      ['DELETE', '', undefined],
+      ['POST', '/items', manual('B')],
+      ['DELETE', `/items/${item}`, undefined],
+      ['PUT', '/order', { itemIds: [] }],
+    ] as const) {
+      assert.equal((await api('bob', method, `/lists/${list}${path}`, body)).status, 404, `${method} ${path}`)
+    }
+    assert.equal((await api<ListDetail>('alice', 'GET', `/lists/${list}`)).data.items.length, 1)
+  })
+
+  test('visitors see the owner’s scores next to their own', async () => {
+    const list = await newList('alice')
+    const a = await add('alice', list, 'A')
+    await rate('alice', a, 9)
+    await rate('bob', a, 4)
+    const { data } = await api<ListDetail>('bob', 'GET', `/lists/${list}`)
+    assert.equal(data.mine, false)
+    assert.equal(data.items[0].score, 9)
+    assert.equal(data.items[0].myScore, 4)
+  })
+})
+
+describe('privacy', () => {
+  test('private lists are hidden, link lists open only by id', async () => {
+    const [priv, link] = [await newList('alice', { visibility: 'private' }), await newList('alice', { visibility: 'link' })]
+    assert.equal((await api('bob', 'GET', `/lists/${priv}`)).status, 404)
+    assert.equal((await api('bob', 'GET', `/lists/${link}`)).status, 200)
+    const id = await idOf('alice')
+    assert.equal((await api<Profile>('bob', 'GET', `/users/${id}`)).data.lists.length, 0)
+    assert.equal((await api<Profile>('alice', 'GET', `/users/${id}`)).data.lists.length, 2)
+  })
+
+  test('scores from a non-public list stay off the profile until the item is in a public one', async () => {
+    const id = await idOf('alice')
+    const secret = await newList('alice', { visibility: 'private' })
+    const item = await add('alice', secret, 'Тайное')
+    await rate('alice', item, 10)
+
+    const seen = async (who: string) => {
+      const { data } = await api<Profile>(who, 'GET', `/users/${id}`)
+      const top = await api<RankedItem[]>(who, 'GET', `/users/${id}/top/movie`)
+      return [data.stats.ratings, data.tops.length, top.data.length]
+    }
+    assert.deepEqual(await seen('bob'), [0, 0, 0])
+    assert.deepEqual(await seen('alice'), [1, 1, 1])
+    assert.equal((await api<UserCard[]>('bob', 'GET', '/users?q=alice')).data[0].ratings, 0)
+
+    const open = await newList('alice')
+    await api('alice', 'POST', `/lists/${open}/items`, { id: item })
+    assert.deepEqual(await seen('bob'), [1, 1, 1])
+  })
+})
+
+describe('people', () => {
+  test('search by name in any case, follow and unfollow', async () => {
+    store.signIn({ tgId: 7, name: 'Борис Ёлкин', username: 'boris', photo: null })
+    const [found] = (await api<UserCard[]>('alice', 'GET', `/users?q=${encodeURIComponent('ЁЛК')}`)).data
+    assert.equal(found.username, 'boris')
+    assert.equal((await api<UserCard[]>('alice', 'GET', '/users?q=@BORIS')).data.length, 1)
+
+    await api('alice', 'PUT', `/users/${found.id}/follow`)
+    const profile = (await api<Profile>('alice', 'GET', `/users/${found.id}`)).data
+    assert.equal(profile.following, true)
+    assert.equal(profile.stats.followers, 1)
+    assert.equal((await api<UserCard[]>('alice', 'GET', '/users')).data.length, 1)
+
+    await api('alice', 'DELETE', `/users/${found.id}/follow`)
+    assert.equal((await api<UserCard[]>('alice', 'GET', '/users')).data.length, 0)
+    assert.equal((await api('alice', 'PUT', `/users/${await idOf('alice')}/follow`)).status, 400)
+  })
+})
+
+describe('catalogue', () => {
+  const reply = (routes: Record<string, unknown>) => {
+    globalThis.fetch = (async (url: string) => {
+      const hit = Object.entries(routes).find(([part]) => String(url).includes(part))
+      return hit ? Response.json(hit[1]) : new Response('', { status: 503 })
+    }) as typeof fetch
+  }
+  const search = (kind: string, q = 'дюна') => api<SearchHit[]>('alice', 'GET', `/search?kind=${kind}&q=${encodeURIComponent(q)}`)
+
+  test('movies: hit goes into a list with its cover; the same film is shared between people', async () => {
+    reply({
+      '/search/movie': {
+        results: [{ id: 1, title: 'Дюна', original_title: 'Dune', release_date: '2021-09-15', poster_path: '/p.jpg' }],
+      },
+    })
+    const [hit] = (await search('movie')).data
+    assert.equal(hit.subtitle, '2021 · Dune')
+    const ids = []
+    for (const who of ['alice', 'bob']) {
+      const list = await newList(who)
+      const { data } = await api(who, 'POST', `/lists/${list}/items`, { token: hit.token })
+      assert.equal(data.item.cover, 'https://image.tmdb.org/t/p/w342/p.jpg')
+      ids.push(data.item.id)
+    }
+    assert.equal(ids[0], ids[1])
+  })
+
+  test('music, books and games are parsed', async () => {
+    reply({
+      'entity=album': { results: [{ collectionId: 1, collectionName: 'Kid A', artistName: 'Radiohead', releaseDate: '2000-10-02', artworkUrl100: 'https://x/100x100bb.jpg' }] },
+      'entity=song': { results: [{ trackId: 2, trackName: 'Idioteque', artistName: 'Radiohead' }] },
+      'openlibrary.org': { docs: [{ key: '/works/1', title: 'Dune', author_name: ['Frank Herbert'], first_publish_year: 1965, cover_i: 5 }] },
+      storesearch: { items: [{ id: 400, name: 'Portal', tiny_image: 'https://x/p.jpg' }] },
+    })
+    const music = (await search('music')).data
+    assert.deepEqual(music.map((m) => m.subtitle), ['Radiohead · альбом · 2000', 'Radiohead · трек'])
+    assert.equal(music[0].cover, 'https://x/400x400bb.jpg')
+    assert.equal((await search('book')).data[0].subtitle, 'Frank Herbert · 1965')
+    assert.equal((await search('game')).data[0].title, 'Portal')
+  })
+
+  test('a forged hit is refused', async () => {
+    reply({ storesearch: { items: [{ id: 400, name: 'Portal' }] } })
+    const [hit] = (await search('game')).data
+    const fake = Buffer.from(JSON.stringify({ ref: 'steam:400', kind: 'game', title: 'Взлом', subtitle: '', cover: null })).toString('base64url')
+    const list = await newList('alice')
+    const token = `${fake}.${hit.token.split('.')[1]}`
+    assert.equal((await api('alice', 'POST', `/lists/${list}/items`, { token })).status, 400)
+  })
+
+  test('a failing catalogue gives a readable error', async (t) => {
+    t.mock.method(console, 'error', () => {})
+    reply({})
+    assert.equal((await search('book')).status, 502)
+  })
+})

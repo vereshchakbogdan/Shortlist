@@ -1,0 +1,106 @@
+export const KINDS = ['movie', 'tv', 'music', 'book', 'game', 'other'] as const
+export type Kind = (typeof KINDS)[number]
+
+export const VISIBILITIES = ['public', 'link', 'private'] as const
+export type Visibility = (typeof VISIBILITIES)[number]
+
+/** How a list is ranked: by the owner's scores, or by hand. */
+export const SORTS = ['score', 'manual'] as const
+export type Sort = (typeof SORTS)[number]
+
+export interface User {
+  id: string
+  name: string
+  username: string | null
+  photo: string | null
+  bio: string
+}
+
+export interface Item {
+  id: string
+  kind: Kind
+  title: string
+  subtitle: string
+  cover: string | null
+}
+
+/** An item with the viewer's own score. */
+export interface MyItem extends Item {
+  myScore: number | null
+  myNote: string
+}
+
+/** An item as ranked by some person, who may or may not be the viewer. */
+export interface RankedItem extends MyItem {
+  score: number | null
+  note: string
+}
+
+/** A catalogue hit. `token` is a signed copy of the item that the client sends back to add it. */
+export interface SearchHit {
+  token: string
+  kind: Kind
+  title: string
+  subtitle: string
+  cover: string | null
+}
+
+export interface ListSummary {
+  id: string
+  title: string
+  kind: Kind | null
+  visibility: Visibility
+  count: number
+  covers: Pick<Item, 'kind' | 'title' | 'cover'>[]
+}
+
+export interface ListDetail {
+  id: string
+  title: string
+  description: string
+  kind: Kind | null
+  visibility: Visibility
+  sort: Sort
+  owner: User
+  mine: boolean
+  items: RankedItem[]
+}
+
+export interface Top {
+  kind: Kind
+  total: number
+  items: RankedItem[]
+}
+
+export interface Profile {
+  user: User
+  mine: boolean
+  following: boolean
+  stats: { ratings: number; lists: number; followers: number }
+  tops: Top[]
+  lists: ListSummary[]
+}
+
+export interface Me {
+  user: User
+  /** Base for deep links, e.g. https://t.me/my_bot; null until a bot is configured. */
+  appLink: string | null
+  /** Kinds that have a working catalogue search on this server. */
+  searchable: Kind[]
+}
+
+export interface UserCard extends User {
+  ratings: number
+  following: boolean
+}
+
+export interface ListChoice {
+  id: string
+  title: string
+  has: boolean
+}
+
+export type ItemRef =
+  | { id: string }
+  | { token: string }
+  | { manual: { kind: Kind; title: string; subtitle: string } }
