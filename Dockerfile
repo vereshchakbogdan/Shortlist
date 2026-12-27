@@ -14,6 +14,5 @@ COPY server ./server
 COPY shared ./shared
 COPY --from=build /app/dist ./dist
 USER node
-VOLUME /data
 EXPOSE 3000
 CMD ["node", "server/index.ts"]
