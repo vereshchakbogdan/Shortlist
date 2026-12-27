@@ -229,14 +229,16 @@ describe('catalogue', () => {
 
   test('music, books and games are parsed', async () => {
     reply({
-      'entity=album': { results: [{ collectionId: 1, collectionName: 'Kid A', artistName: 'Radiohead', releaseDate: '2000-10-02', artworkUrl100: 'https://x/100x100bb.jpg' }] },
-      'entity=song': { results: [{ trackId: 2, trackName: 'Idioteque', artistName: 'Radiohead' }] },
+      'deezer.com/search/album': { data: [{ id: 1, title: 'Kid A', artist: { name: 'Radiohead' }, cover_medium: 'https://x/a.jpg' }] },
+      'deezer.com/search/track': {
+        data: [1, 2].map((id) => ({ id, title: 'Idioteque', artist: { name: 'Radiohead' }, album: { cover_medium: 'https://x/t.jpg' } })),
+      },
       'openlibrary.org': { docs: [{ key: '/works/1', title: 'Dune', author_name: ['Frank Herbert'], first_publish_year: 1965, cover_i: 5 }] },
       storesearch: { items: [{ id: 400, name: 'Portal', tiny_image: 'https://x/p.jpg' }] },
     })
     const music = (await search('music')).data
-    assert.deepEqual(music.map((m) => m.subtitle), ['Radiohead · альбом · 2000', 'Radiohead · трек'])
-    assert.equal(music[0].cover, 'https://x/400x400bb.jpg')
+    assert.deepEqual(music.map((m) => m.subtitle), ['Radiohead · альбом', 'Radiohead · трек'])
+    assert.equal(music[1].cover, 'https://x/t.jpg')
     assert.equal((await search('book')).data[0].subtitle, 'Frank Herbert · 1965')
     assert.equal((await search('game')).data[0].title, 'Portal')
   })

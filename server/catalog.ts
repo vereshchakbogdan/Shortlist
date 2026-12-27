@@ -15,9 +15,12 @@ const join = (...parts: unknown[]) => parts.filter(Boolean).join(' · ')
 const year = (date: unknown) => (typeof date === 'string' ? date.slice(0, 4) : '')
 
 async function getJson(url: string, headers: Record<string, string> = {}): Promise<any> {
-  const res = await fetch(url, {
-    headers: { accept: 'application/json', ...headers },
-    signal: AbortSignal.timeout(7000),
+  const request = () =>
+    fetch(url, { headers: { accept: 'application/json', ...headers }, signal: AbortSignal.timeout(7000) })
+  // One more try after a dropped connection, but not after a timeout: the person is waiting.
+  const res = await request().catch((e) => {
+    if (e.name === 'TimeoutError') throw e
+    return request()
   })
   if (!res.ok) throw new Error(`${new URL(url).host} responded ${res.status}`)
   return res.json()
@@ -45,31 +48,29 @@ async function tmdb(type: 'movie' | 'tv', q: string, key: string): Promise<Catal
   })
 }
 
-async function itunes(q: string): Promise<CatalogItem[]> {
-  const search = (entity: string, limit: number) =>
-    getJson(`https://itunes.apple.com/search?${new URLSearchParams({ term: q, media: 'music', entity, limit: String(limit) })}`)
-  const [albums, songs] = await Promise.all([search('album', 8), search('song', 16)])
-  const cover = (r: any) => r.artworkUrl100?.replace('100x100', '400x400') ?? null
-
-  const albumHits: CatalogItem[] = albums.results.map((r: any) => ({
-    ref: `itunes:album:${r.collectionId}`,
-    kind: 'music',
-    title: r.collectionName,
-    subtitle: join(r.artistName, 'альбом', year(r.releaseDate)),
-    cover: cover(r),
-  }))
-  const songHits: CatalogItem[] = songs.results.map((r: any) => ({
-    ref: `itunes:song:${r.trackId}`,
-    kind: 'music',
-    title: r.trackName,
-    subtitle: join(r.artistName, 'трек', year(r.releaseDate)),
-    cover: cover(r),
-  }))
-  // Interleave so that neither albums nor songs bury the other.
+async function deezer(q: string): Promise<CatalogItem[]> {
+  const search = async (type: 'album' | 'track') => {
+    const data = await getJson(`https://api.deezer.com/search/${type}?${new URLSearchParams({ q, limit: '20' })}`)
+    const seen = new Set<string>()
+    const items: CatalogItem[] = data.data.map((r: any) => ({
+      ref: `deezer:${type}:${r.id}`,
+      kind: 'music',
+      title: r.title,
+      subtitle: join(r.artist.name, type === 'album' ? 'альбом' : 'трек'),
+      cover: (type === 'album' ? r : r.album).cover_medium ?? null,
+    }))
+    // Reissues and compilations repeat the same work; the first hit is the most popular one.
+    return items.filter((i) => {
+      const key = `${i.title}\n${i.subtitle}`.toLowerCase()
+      return !seen.has(key) && seen.add(key)
+    })
+  }
+  const [albums, tracks] = await Promise.all([search('album'), search('track')])
+  // Interleave so that neither albums nor tracks bury the other.
   const out: CatalogItem[] = []
-  for (let i = 0; i < Math.max(albumHits.length, songHits.length); i++) {
-    if (albumHits[i]) out.push(albumHits[i])
-    if (songHits[i]) out.push(songHits[i])
+  for (let i = 0; i < Math.max(albums.length, tracks.length); i++) {
+    if (albums[i]) out.push(albums[i])
+    if (tracks[i]) out.push(tracks[i])
   }
   return out
 }
@@ -107,7 +108,7 @@ export function createCatalog(opts: { tmdbKey?: string; secret: string }) {
       movie: (q: string) => tmdb('movie', q, tmdbKey),
       tv: (q: string) => tmdb('tv', q, tmdbKey),
     }),
-    music: itunes,
+    music: deezer,
     book: openLibrary,
     game: steam,
   }
