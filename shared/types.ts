@@ -94,12 +94,6 @@ export interface UserCard extends User {
   following: boolean
 }
 
-export interface ListChoice {
-  id: string
-  title: string
-  has: boolean
-}
-
 export type ItemRef =
   | { id: string }
   | { token: string }

@@ -171,11 +171,6 @@ export function createApp({ store, catalog, botToken, devAuth, appLink }: AppOpt
     return c.body(null, 204)
   })
 
-  app.get('/api/items/:itemId/lists', (c) => {
-    const item = store.getItem(c.req.param('itemId')) ?? fail(404, 'Запись не найдена')
-    return c.json(store.listsFor(c.var.userId, item))
-  })
-
   // ---- lists
 
   const ownList = (c: Context<Env>) => {

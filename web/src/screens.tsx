@@ -253,7 +253,7 @@ export function ListScreen({ me, open, id, onDeleted }: ScreenProps & { id: stri
               <Ranking
                 items={items}
                 mine={mine}
-                onOpen={(item) => setRating({ item })}
+                onOpen={(item) => setRating({ item, removeFrom: mine ? id : undefined })}
                 onReorder={mine && list.sort === 'manual' ? reorder : undefined}
               />
             </SectionList.Item>

@@ -265,14 +265,6 @@ export function createStore(path: string) {
       run('DELETE FROM ratings WHERE user_id = :userId AND item_id = :itemId', { userId, itemId }),
 
     /** The user's lists that could hold the item, flagged with whether they already do. */
-    listsFor(userId: string, item: Item) {
-      return all<{ id: string; title: string; has: number }>(
-        `SELECT l.id, l.title, EXISTS (SELECT 1 FROM list_items li WHERE li.list_id = l.id AND li.item_id = :itemId) AS has
-         FROM lists l WHERE l.user_id = :userId AND (l.kind IS NULL OR l.kind = :kind) ORDER BY l.updated_at DESC`,
-        { userId, itemId: item.id, kind: item.kind },
-      ).map((l) => ({ ...l, has: !!l.has }))
-    },
-
     countLists: (userId: string) =>
       get<{ n: number }>('SELECT COUNT(*) AS n FROM lists WHERE user_id = :userId', { userId })!.n,
 

@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import {
-  KINDS, SORTS, type Kind, type ListChoice, type ListDetail, type MyItem, type User,
+  KINDS, SORTS, type Kind, type ListDetail, type MyItem, type User,
 } from '../../shared/types.ts'
-import { api, refresh, useGet } from './api.ts'
+import { api, refresh } from './api.ts'
 import { Cell, DropdownMenu, ModalView, PanelHeader, RegularButton, SectionList, SegmentedControl, TextField, Wheel } from './kit'
 import { confirmAction } from './telegram.ts'
 import { KIND_LABEL, SCORE_WORD } from './text.ts'
@@ -26,11 +26,13 @@ function useLast<T>(value: T | null) {
 
 export interface RateTarget {
   item: MyItem
-  /** A list to tick in advance, when the item is being added from that list. */
+  /** The list being filled: saving puts the item there. */
   addTo?: string
+  /** The viewer's own list the item was opened from, to offer taking it out. */
+  removeFrom?: string
 }
 
-/** Score, note and list membership of one item. Nothing is saved until a button is pressed. */
+/** Score and note of one item. Nothing is saved until a button is pressed. */
 export function RateSheet({ target, onClose, onSaved }: {
   target: RateTarget | null
   onClose: () => void
@@ -44,30 +46,25 @@ export function RateSheet({ target, onClose, onSaved }: {
   )
 }
 
-function RateForm({ item, addTo, onClose, onSaved }: RateTarget & { onClose: () => void; onSaved?: (item: MyItem) => void }) {
+function RateForm({ item, addTo, removeFrom, onClose, onSaved }: RateTarget & { onClose: () => void; onSaved?: (item: MyItem) => void }) {
   const [score, setScore] = useState(item.myScore ?? 7)
   const [note, setNote] = useState(item.myNote)
-  const [toggled, setToggled] = useState<string[]>([])
-  const { data: lists } = useGet<ListChoice[]>(`/items/${item.id}/lists`)
   const { busy, run } = useAction()
 
   const rated = item.myScore !== null
-  const isIn = (l: ListChoice) => (l.has || l.id === addTo) !== toggled.includes(l.id)
-  const changedLists = lists?.filter((l) => isIn(l) !== l.has) ?? []
 
-  const save = (rating: 'set' | 'keep' | 'remove') =>
-    run(async () => {
-      if (rating === 'set') await api('PUT', `/ratings/${item.id}`, { score, note })
-      if (rating === 'remove') await api('DELETE', `/ratings/${item.id}`)
-      for (const l of changedLists) {
-        if (l.has) await api('DELETE', `/lists/${l.id}/items/${item.id}`)
-        else await api('POST', `/lists/${l.id}/items`, { id: item.id })
-      }
-    }).then((ok) => {
+  const finish = (changes: () => Promise<unknown>) =>
+    run(changes).then((ok) => {
       refresh()
       if (!ok) return
       onClose()
       onSaved?.(item)
+    })
+  const save = (rating: 'set' | 'keep' | 'remove') =>
+    finish(async () => {
+      if (rating === 'set') await api('PUT', `/ratings/${item.id}`, { score, note })
+      if (rating === 'remove') await api('DELETE', `/ratings/${item.id}`)
+      if (addTo) await api('POST', `/lists/${addTo}/items`, { id: item.id })
     })
 
   return (
@@ -84,27 +81,21 @@ function RateForm({ item, addTo, onClose, onSaved }: RateTarget & { onClose: () 
       <div className="pad">
         <TextField label="Заметка: почему именно столько" value={note} onChange={setNote} multiline maxLength={500} />
       </div>
-      {!!lists?.length && (
-        <div>
-          {lists.map((l) => (
-            <Cell.Switch
-              key={l.id}
-              value={isIn(l)}
-              onChange={() => setToggled((t) => (t.includes(l.id) ? t.filter((id) => id !== l.id) : [...t, l.id]))}
-            >
-              <Cell.Text title={l.title} />
-            </Cell.Switch>
-          ))}
-        </div>
-      )}
       <div className="pad buttons">
         <RegularButton variant="filled" label={rated ? `Сохранить ${score}` : `Поставить ${score}`} isFill isLoading={busy} onClick={() => save('set')} />
         {rated ? (
           <RegularButton variant="gray" label="Убрать оценку" isFill disabled={busy} onClick={() => save('remove')} />
         ) : (
-          changedLists.length > 0 && (
-            <RegularButton variant="tinted" label="Сохранить без оценки" isFill disabled={busy} onClick={() => save('keep')} />
-          )
+          addTo && <RegularButton variant="tinted" label="Добавить без оценки" isFill disabled={busy} onClick={() => save('keep')} />
+        )}
+        {removeFrom && (
+          <RegularButton
+            variant="gray"
+            label="Убрать из списка"
+            isFill
+            disabled={busy}
+            onClick={() => finish(() => api('DELETE', `/lists/${removeFrom}/items/${item.id}`))}
+          />
         )}
       </div>
     </>
