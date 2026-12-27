@@ -3,7 +3,7 @@ import {
   KINDS, SORTS, type Kind, type ListDetail, type MyItem, type User,
 } from '../../shared/types.ts'
 import { api, refresh } from './api.ts'
-import { Cell, DropdownMenu, ModalView, PanelHeader, RegularButton, SectionList, SegmentedControl, TextField, Wheel } from './kit'
+import { Cell, DropdownMenu, ModalView, PanelHeader, RegularButton, SegmentedControl, TextField, Wheel } from './kit'
 import { confirmAction } from './telegram.ts'
 import { KIND_LABEL, SCORE_WORD } from './text.ts'
 import { Cover, useAction } from './ui.tsx'
@@ -225,11 +225,9 @@ function BioForm({ user, onClose }: { user: User; onClose: () => void }) {
       onClose()
     })
   return (
-    <SectionList>
-      <div className="buttons">
-        <TextField label="Пара слов о вкусах" value={bio} onChange={setBio} multiline maxLength={160} backgroundColor="section" />
-        <RegularButton variant="filled" label="Сохранить" isFill isLoading={busy} onClick={save} />
-      </div>
-    </SectionList>
+    <div className="pad buttons">
+      <TextField label="Пара слов о вкусах" value={bio} onChange={setBio} multiline maxLength={160} />
+      <RegularButton variant="filled" label="Сохранить" isFill isLoading={busy} onClick={save} />
+    </div>
   )
 }
