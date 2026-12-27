@@ -199,7 +199,7 @@ function ListForm({ list, onDone }: { list?: ListDetail; onDone: (result: ListRe
       <div>
         <Cell.Switch value={isPrivate} onChange={() => setPrivate((on) => !on)}>
           <Cell.Text
-            title="Приватный список"
+            title="Сделать приватным"
             description={isPrivate ? 'Его и оценки из него видите только вы' : 'Сейчас список виден всем'}
           />
         </Cell.Switch>
