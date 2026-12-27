@@ -11,6 +11,7 @@ import { Ranking } from './ranking.tsx'
 import { BioSheet, ListSheet, RateSheet, type RateTarget } from './sheets.tsx'
 import { share } from './telegram.ts'
 import { ENTRIES, FOLLOWERS, KIND_LABEL, LISTS, plural, RATINGS, SEARCH_HINT, SUBTITLE_HINT, VISIBILITY_LABEL } from './text.ts'
+import tmdbLogo from './tmdb.svg'
 import { Avatar, Cover, Empty, Pending, useAction } from './ui.tsx'
 
 interface ScreenProps {
@@ -270,6 +271,19 @@ export function ListScreen({ me, open, id, onDeleted }: ScreenProps & { id: stri
   )
 }
 
+/** TMDB's terms ask for its unaltered logo and for this exact sentence wherever its data is used. */
+function TmdbCredit() {
+  return (
+    <footer className="credit">
+      <Text as="p" className="hint" variant="subheadline2" weight="regular">Данные о фильмах и сериалах</Text>
+      <img src={tmdbLogo} alt="TMDB" width={123} height={16} />
+      <Text as="p" className="hint" variant="subheadline2" weight="regular">
+        <span lang="en">This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</span>
+      </Text>
+    </footer>
+  )
+}
+
 /** Find something in a catalogue (or type it in) and score it. */
 export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' | 'title' | 'kind'> }) {
   const [kind, setKind] = useState<Kind>(list?.kind ?? (me.searchable.includes('movie') ? 'movie' : 'music'))
@@ -374,6 +388,7 @@ export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' |
           </form>
         )}
       </div>
+      {canSearch && (kind === 'movie' || kind === 'tv') && <TmdbCredit />}
       <RateSheet
         target={chosen}
         onClose={() => setChosen(null)}
