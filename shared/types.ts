@@ -89,6 +89,12 @@ export interface Me {
   searchable: Kind[]
 }
 
+/** Something a followed person did: scored an item, or changed a public list. */
+export type FeedEvent = { at: number; user: User } & (
+  | { type: 'rating'; item: RankedItem }
+  | { type: 'list'; list: ListSummary }
+)
+
 export interface UserCard extends User {
   ratings: number
   following: boolean

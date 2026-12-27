@@ -1,25 +1,22 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Kind, ListDetail, Me } from '../../shared/types.ts'
 import { useGet } from './api.ts'
-import { PeopleTabIcon, ProfileTabIcon, RateTabIcon } from './icons.tsx'
-import { PanelHeader, TabBar } from './kit'
-import { AddScreen, ListScreen, PeopleScreen, ProfileScreen, TopScreen } from './screens.tsx'
+import { PanelHeader, SegmentedControl } from './kit'
+import { AddScreen, FeedScreen, ListScreen, PeopleScreen, ProfileScreen, TopScreen } from './screens.tsx'
 import { goBack, hasNativeBack, startParam, useBack } from './telegram.ts'
 import { Pending } from './ui.tsx'
 
 export type Screen =
   | { name: 'me' }
+  | { name: 'feed' }
   | { name: 'add'; list?: Pick<ListDetail, 'id' | 'title' | 'kind'> }
   | { name: 'people' }
   | { name: 'user'; id: string }
   | { name: 'list'; id: string }
   | { name: 'top'; userId: string; userName: string; kind: Kind }
 
-const TABS = [
-  { screen: { name: 'me' }, label: 'Профиль', icon: <ProfileTabIcon /> },
-  { screen: { name: 'add' }, label: 'Оценить', icon: <RateTabIcon /> },
-  { screen: { name: 'people' }, label: 'Люди', icon: <PeopleTabIcon /> },
-] satisfies { screen: Screen; label: string; icon: unknown }[]
+/** The two screens everything else opens from. */
+const ROOTS = [{ name: 'me' }, { name: 'feed' }] satisfies Screen[]
 
 /** Deep links look like `u_<user id>` and `l_<list id>`. */
 function initialStack(): Screen[] {
@@ -46,7 +43,7 @@ function Shell({ me }: { me: Me }) {
     scrolls.current[depth] = 0
     setStack([...stack, next.name === 'user' && next.id === me.user.id ? { name: 'me' } : next])
   }
-  const openTab = (next: Screen) => {
+  const openRoot = (next: Screen) => {
     scrolls.current = []
     setStack([next])
   }
@@ -60,21 +57,28 @@ function Shell({ me }: { me: Me }) {
 
   const props = { me, open }
   const key = JSON.stringify(screen)
-  const onAdd = () => openTab({ name: 'add' })
   return (
     <>
       {depth > 1 && !hasNativeBack && <PanelHeader pin="sticky" left={<PanelHeader.BackIcon />} onLeft={goBack} />}
       <main>
-        {screen.name === 'me' && <ProfileScreen key={key} {...props} userId={me.user.id} onAdd={onAdd} />}
-        {screen.name === 'user' && <ProfileScreen key={key} {...props} userId={screen.id} onAdd={onAdd} />}
+        {depth === 1 && (
+          <nav className="roots">
+            <SegmentedControl
+              aria-label="Раздел"
+              segments={['Профиль', 'Лента']}
+              defaultIndex={ROOTS.findIndex((r) => r.name === screen.name)}
+              onChange={(i) => openRoot(ROOTS[i])}
+            />
+          </nav>
+        )}
+        {screen.name === 'me' && <ProfileScreen key={key} {...props} userId={me.user.id} />}
+        {screen.name === 'feed' && <FeedScreen key={key} {...props} />}
+        {screen.name === 'user' && <ProfileScreen key={key} {...props} userId={screen.id} />}
         {screen.name === 'add' && <AddScreen key={key} me={me} list={screen.list} />}
         {screen.name === 'people' && <PeopleScreen key={key} {...props} />}
         {screen.name === 'list' && <ListScreen key={key} {...props} id={screen.id} onDeleted={leave} />}
         {screen.name === 'top' && <TopScreen key={key} {...screen} isMe={screen.userId === me.user.id} />}
       </main>
-      <nav className="tabs">
-        <TabBar tabs={TABS.map(({ label, icon }) => ({ label, icon }))} defaultIndex={TABS.findIndex((t) => t.screen.name === stack[0].name)} onChange={(i) => openTab(TABS[i].screen)} />
-      </nav>
     </>
   )
 }

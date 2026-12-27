@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import type {
-  Item, Kind, ListDetail, ListSummary, MyItem, Profile, RankedItem, Sort, Top, User, UserCard, Visibility,
+  FeedEvent, Item, Kind, ListDetail, ListSummary, MyItem, Profile, RankedItem, Sort, Top, User, UserCard, Visibility,
 } from '../shared/types.ts'
 import { KINDS } from '../shared/types.ts'
 import type { TgUser } from './auth.ts'
@@ -76,11 +76,13 @@ export interface ListInput {
 export const MAX_LIST_ITEMS = 500
 export const MAX_LISTS = 200
 
-/** Ids double as unguessable links for "by link" lists, hence 96 random bits. */
+/** 96 random bits, so that nobody can guess an id. */
 const newId = () => randomBytes(12).toString('base64url')
 
 const USER_COLS = 'u.id, u.name, u.username, u.photo, u.bio'
 const ITEM_COLS = 'i.id, i.kind, i.title, i.subtitle, i.cover'
+const LIST_COLS = `l.id, l.title, l.kind, l.visibility, l.sort,
+  (SELECT COUNT(*) FROM list_items li WHERE li.list_id = l.id) AS count`
 
 /**
  * A rating shows on the profile unless its owner keeps the item only in non-public lists:
@@ -125,9 +127,7 @@ export function createStore(path: string) {
 
   function listSummaries(owner: string, onlyPublic: boolean): ListSummary[] {
     const lists = all<Omit<ListSummary, 'covers'> & { sort: Sort }>(
-      `SELECT l.id, l.title, l.kind, l.visibility, l.sort,
-              (SELECT COUNT(*) FROM list_items li WHERE li.list_id = l.id) AS count
-       FROM lists l WHERE l.user_id = :owner ${onlyPublic ? "AND l.visibility = 'public'" : ''}
+      `SELECT ${LIST_COLS} FROM lists l WHERE l.user_id = :owner ${onlyPublic ? "AND l.visibility = 'public'" : ''}
        ORDER BY l.updated_at DESC`,
       { owner },
     )
@@ -200,6 +200,37 @@ export function createStore(path: string) {
       return rows.map((r) => ({ ...r, following: !!r.following }))
     },
 
+    /** What the people the viewer follows did lately, newest first. */
+    feed(viewer: string, limit: number): FeedEvent[] {
+      const ratings = all<RankedItem & { at: number; userId: string }>(
+        `SELECT r.updated_at AS at, r.user_id AS userId, ${ITEM_COLS}, r.score, r.note,
+                m.score AS myScore, COALESCE(m.note, '') AS myNote
+         FROM follows f
+         JOIN ratings r ON r.user_id = f.followee_id
+         JOIN items i ON i.id = r.item_id
+         LEFT JOIN ratings m ON m.item_id = i.id AND m.user_id = :viewer
+         WHERE f.follower_id = :viewer AND ${RATING_VISIBLE.replaceAll(':owner', 'r.user_id')}
+         ORDER BY r.updated_at DESC LIMIT :limit`,
+        { viewer, limit },
+      )
+      const lists = all<Omit<ListSummary, 'covers'> & { sort: Sort; at: number; userId: string }>(
+        `SELECT l.updated_at AS at, l.user_id AS userId, ${LIST_COLS}
+         FROM follows f JOIN lists l ON l.user_id = f.followee_id
+         WHERE f.follower_id = :viewer AND l.visibility = 'public'
+           AND EXISTS (SELECT 1 FROM list_items li WHERE li.list_id = l.id)
+         ORDER BY l.updated_at DESC LIMIT :limit`,
+        { viewer, limit },
+      )
+      const users = new Map([...ratings, ...lists].map(({ userId }) => [userId, getUser(userId)!]))
+      return [
+        ...ratings.map(({ at, userId, ...item }) => ({ type: 'rating' as const, at, user: users.get(userId)!, item })),
+        ...lists.map(({ at, userId, sort, ...l }) => ({
+          type: 'list' as const, at, user: users.get(userId)!,
+          list: { ...l, covers: rankedListItems(l.id, sort, userId, viewer, 3) },
+        })),
+      ].sort((a, b) => b.at - a.at).slice(0, limit)
+    },
+
     follow: (follower: string, followee: string) =>
       run('INSERT OR IGNORE INTO follows VALUES (:follower, :followee, :now)', { follower, followee, now: Date.now() }),
 
@@ -264,7 +295,6 @@ export function createStore(path: string) {
     unrate: (userId: string, itemId: string) =>
       run('DELETE FROM ratings WHERE user_id = :userId AND item_id = :itemId', { userId, itemId }),
 
-    /** The user's lists that could hold the item, flagged with whether they already do. */
     countLists: (userId: string) =>
       get<{ n: number }>('SELECT COUNT(*) AS n FROM lists WHERE user_id = :userId', { userId })!.n,
 

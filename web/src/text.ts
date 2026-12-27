@@ -33,6 +33,21 @@ export const SCORE_WORD = [
   'Неплохо', 'Хорошо', 'Отлично', 'Великолепно', 'Шедевр',
 ]
 
+const relative = new Intl.RelativeTimeFormat('ru', { numeric: 'auto', style: 'short' })
+
+/** "5 мин. назад", "вчера", and a date once a week has passed. */
+export function ago(at: number) {
+  const minutes = Math.floor((Date.now() - at) / 60_000)
+  if (minutes < 1) return 'только что'
+  if (minutes < 60) return relative.format(-minutes, 'minute')
+  if (minutes < 24 * 60) return relative.format(-Math.floor(minutes / 60), 'hour')
+  const days = Math.floor(minutes / 60 / 24)
+  if (days < 7) return relative.format(-days, 'day')
+  const date = new Date(at)
+  const thisYear = date.getFullYear() === new Date().getFullYear()
+  return date.toLocaleDateString('ru', { day: 'numeric', month: 'short', year: thisYear ? undefined : 'numeric' })
+}
+
 const rules = new Intl.PluralRules('ru')
 type Forms = [one: string, few: string, many: string]
 

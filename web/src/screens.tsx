@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  KINDS, type ItemRef, type Kind, type ListDetail, type ListSummary, type Me, type Profile, type RankedItem, type SearchHit,
+  KINDS, type FeedEvent, type ItemRef, type Kind, type ListDetail, type ListSummary, type Me, type Profile, type RankedItem, type SearchHit,
   type MyItem, type UserCard,
 } from '../../shared/types.ts'
 import { api, refresh, useGet } from './api.ts'
 import type { Screen } from './App.tsx'
-import { FollowedIcon, SettingsIcon } from './icons.tsx'
+import { FollowedIcon, RateIcon, SettingsIcon } from './icons.tsx'
 import { Cell, MultilineButton, PlusIcon, RegularButton, SectionList, ShareIcon, Spinner, Tabs, Text, TextField, useSnackbar } from './kit'
-import { Ranking } from './ranking.tsx'
+import { Ranking, Row } from './ranking.tsx'
 import { BioSheet, ListSheet, RateSheet, type RateTarget } from './sheets.tsx'
 import { share } from './telegram.ts'
-import { ENTRIES, FOLLOWERS, KIND_LABEL, LISTS, plural, RATINGS, SEARCH_HINT, SUBTITLE_HINT } from './text.ts'
+import { ago, ENTRIES, FOLLOWERS, KIND_LABEL, LISTS, plural, RATINGS, SEARCH_HINT, SUBTITLE_HINT } from './text.ts'
 import tmdbLogo from './tmdb.svg'
 import { Avatar, Cover, Empty, Pending, useAction } from './ui.tsx'
 
@@ -86,7 +86,7 @@ function ListCell({ list, onOpen }: { list: ListSummary; onOpen: () => void }) {
   )
 }
 
-export function ProfileScreen({ me, open, userId, onAdd }: ScreenProps & { userId: string; onAdd: () => void }) {
+export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: string }) {
   const { data: profile, error, reload } = useGet<Profile>(`/users/${userId}`)
   const [picked, setPicked] = useState<Kind | null>(null)
   const [rating, setRating] = useState<RateTarget | null>(null)
@@ -113,7 +113,10 @@ export function ProfileScreen({ me, open, userId, onAdd }: ScreenProps & { userI
     <>
       <Hero picture={<Avatar user={user} size={96} />} title={user.name} details={details.filter(Boolean).join(' · ')} text={user.bio}>
         {mine ? (
-          <MultilineButton variant="plain" icon={<PlusIcon />} label="Новый список" onClick={() => setSheet('list')} />
+          <>
+            <MultilineButton variant="plain" icon={<RateIcon />} label="Оценить" onClick={() => open({ name: 'add' })} />
+            <MultilineButton variant="plain" icon={<PlusIcon />} label="Список" aria-label="Новый список" onClick={() => setSheet('list')} />
+          </>
         ) : (
           <MultilineButton
             variant="plain"
@@ -128,7 +131,8 @@ export function ProfileScreen({ me, open, userId, onAdd }: ScreenProps & { userI
           <MultilineButton
             variant="plain"
             icon={<ShareIcon />}
-            label="Поделиться"
+            // Four buttons share the row on one's own profile, and the longer word would break in two.
+            label={mine ? 'Ссылка' : 'Поделиться'}
             onClick={() => share(link, mine ? 'Мои топы в Shortlist' : `${user.name}: топы в Shortlist`)}
           />
         )}
@@ -158,7 +162,7 @@ export function ProfileScreen({ me, open, userId, onAdd }: ScreenProps & { userI
         </SectionList>
       ) : mine ? (
         <Empty title="Здесь будет ваш топ" description="Он сам соберётся из оценок: отдельно по фильмам, музыке, книгам и играм.">
-          <RegularButton variant="filled" label="Поставить первую оценку" isFill isShine onClick={onAdd} />
+          <RegularButton variant="filled" label="Поставить первую оценку" isFill isShine onClick={() => open({ name: 'add' })} />
         </Empty>
       ) : (
         <Empty title="Оценок пока нет" />
@@ -183,6 +187,66 @@ export function ProfileScreen({ me, open, userId, onAdd }: ScreenProps & { userI
         onClose={() => setSheet(null)}
         onDone={({ created }) => created && open({ name: 'list', id: created })}
       />
+    </>
+  )
+}
+
+/** Runs of events by one person become one block, so an evening of ratings does not repeat the name. */
+function groupByPerson(events: FeedEvent[]) {
+  const groups: FeedEvent[][] = []
+  for (const e of events) {
+    const last = groups.at(-1)
+    if (last?.[0].user.id === e.user.id) last.push(e)
+    else groups.push([e])
+  }
+  return groups
+}
+
+export function FeedScreen({ open }: ScreenProps) {
+  const [limit, setLimit] = useState(50)
+  const { data: events, error, pending, reload } = useGet<FeedEvent[]>(`/feed?limit=${limit}`)
+  const [rating, setRating] = useState<RateTarget | null>(null)
+  const findPeople = () => open({ name: 'people' })
+  if (!events) return <Pending error={error} onRetry={reload} />
+  if (!events.length) {
+    return (
+      <Empty title="В ленте пока пусто" description="Здесь появятся новые оценки и списки тех, на кого вы подписаны.">
+        <RegularButton variant="filled" label="Найти друзей" isFill onClick={findPeople} />
+      </Empty>
+    )
+  }
+  return (
+    <>
+      <SectionList>
+        <SectionList.Item>
+          <Cell as="button" type="button" end={<Cell.Part type="Chevron" />} onClick={findPeople}>
+            <Cell.Text title="Друзья и подписки" />
+          </Cell>
+        </SectionList.Item>
+        {groupByPerson(events).map((group) => {
+          const { user, at } = group[0]
+          return (
+            <SectionList.Item key={`${user.id} ${at}`}>
+              <Cell as="button" type="button" start={<Avatar user={user} />} end={<Cell.Part type="Chevron" />} onClick={() => open({ name: 'user', id: user.id })}>
+                <Cell.Text title={user.name} description={ago(at)} bold />
+              </Cell>
+              {group.map((e) =>
+                e.type === 'rating' ? (
+                  <Row key={e.item.id} item={e.item} mine={false} onOpen={(item) => setRating({ item })} />
+                ) : (
+                  <ListCell key={e.list.id} list={e.list} onOpen={() => open({ name: 'list', id: e.list.id })} />
+                ),
+              )}
+            </SectionList.Item>
+          )
+        })}
+        {(pending || events.length === limit) && limit < 500 && (
+          <SectionList.Item>
+            <ActionCell title="Показать ещё" disabled={pending} onClick={() => setLimit(limit + 50)} />
+          </SectionList.Item>
+        )}
+      </SectionList>
+      <RateSheet target={rating} onClose={() => setRating(null)} />
     </>
   )
 }

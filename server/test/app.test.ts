@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { afterEach, beforeEach, describe, test } from 'node:test'
-import type { ListDetail, Me, Profile, RankedItem, SearchHit, UserCard } from '../../shared/types.ts'
+import type { FeedEvent, ListDetail, Me, Profile, RankedItem, SearchHit, UserCard } from '../../shared/types.ts'
 import { createApp } from '../app.ts'
 import { verifyInitData } from '../auth.ts'
 import { createCatalog } from '../catalog.ts'
@@ -197,6 +197,40 @@ describe('people', () => {
     await api('alice', 'DELETE', `/users/${found.id}/follow`)
     assert.equal((await api<UserCard[]>('alice', 'GET', '/users')).data.length, 0)
     assert.equal((await api('alice', 'PUT', `/users/${await idOf('alice')}/follow`)).status, 400)
+  })
+})
+
+describe('feed', () => {
+  const feed = async (who: string) =>
+    (await api<FeedEvent[]>(who, 'GET', '/feed')).data.map((e) => (e.type === 'rating' ? `${e.item.title} ${e.item.score}` : e.list.title))
+
+  test('shows ratings and public lists of followed people only', async () => {
+    const [open, secret] = [await newList('alice', { title: 'Открытый' }), await newList('alice', { title: 'Тайный', visibility: 'private' })]
+    await newList('alice', { title: 'Пустой' })
+    await rate('alice', await add('alice', open, 'Дюна'), 9)
+    await rate('alice', await add('alice', secret, 'Скрытое'), 10)
+    assert.deepEqual(await feed('bob'), [])
+
+    await api('bob', 'PUT', `/users/${await idOf('alice')}/follow`)
+    assert.deepEqual((await feed('bob')).sort(), ['Дюна 9', 'Открытый'])
+    assert.deepEqual(await feed('alice'), [])
+
+    await api('bob', 'DELETE', `/users/${await idOf('alice')}/follow`)
+    assert.deepEqual(await feed('bob'), [])
+  })
+
+  test('puts the newest first and respects the limit', async () => {
+    await api('bob', 'PUT', `/users/${await idOf('alice')}/follow`)
+    const items = []
+    for (const title of ['Первый', 'Второй']) {
+      items.push((await api('alice', 'POST', '/items', manual(title))).data.id)
+      await rate('alice', items.at(-1), 7)
+      await new Promise((r) => setTimeout(r, 3))
+    }
+    assert.deepEqual(await feed('bob'), ['Второй 7', 'Первый 7'])
+    await rate('alice', items[0], 8)
+    assert.deepEqual(await feed('bob'), ['Первый 8', 'Второй 7'])
+    assert.equal((await api('bob', 'GET', '/feed?limit=1')).data.length, 1)
   })
 })
 

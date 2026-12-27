@@ -44,7 +44,6 @@ export const SectionList: FC<HTMLAttributes<HTMLElement>> & {
 export const DropdownMenu: FC<{ items: string[]; value?: string; trigger?: ReactNode; onChange?: (item: string) => void }>
 export const SegmentedControl: FC<{ segments: ReactNode[]; defaultIndex?: number; onChange?: (index: number) => void; 'aria-label'?: string }>
 export const Tabs: FC<{ tabs: ReactNode[]; activeTabIndex?: number; onChange?: (index: number) => void; scrollable?: boolean; variant?: 'compact' | 'glass'; 'aria-label'?: string }>
-export const TabBar: FC<{ tabs: { label: string; icon: ReactNode }[]; defaultIndex?: number; onChange?: (index: number) => void }>
 
 export const ImageAvatar: FC<{ size?: number; src?: string | null; fallback?: ReactNode }>
 export const InitialsAvatar: FC<{ size?: number; userId: number; name: string }>

@@ -61,6 +61,9 @@ function rateLimiter(limit: number) {
   }
 }
 
+/** The `limit` of a growing list: 50 at first, `max` at most. */
+const limitOf = (c: Context<Env>, max: number) => Math.min(max, Math.max(1, Math.trunc(Number(c.req.query('limit'))) || 50))
+
 export function createApp({ store, catalog, botToken, devAuth, appLink }: AppOptions) {
   const app = new Hono<Env>()
   const allowSearch = rateLimiter(60)
@@ -102,6 +105,8 @@ export function createApp({ store, catalog, botToken, devAuth, appLink }: AppOpt
     return c.body(null, 204)
   })
 
+  app.get('/api/feed', (c) => c.json(store.feed(c.var.userId, limitOf(c, 500))))
+
   app.get('/api/users', (c) => c.json(store.people(c.var.userId, (c.req.query('q') ?? '').slice(0, 64))))
 
   app.get('/api/users/:id', (c) =>
@@ -110,8 +115,7 @@ export function createApp({ store, catalog, botToken, devAuth, appLink }: AppOpt
   app.get('/api/users/:id/top/:kind', (c) => {
     const kind = kindSchema.safeParse(c.req.param('kind'))
     if (!kind.success) return fail(404, 'Нет такого раздела')
-    const limit = Math.min(1000, Math.max(1, Math.trunc(Number(c.req.query('limit'))) || 50))
-    return c.json(store.topItems(c.req.param('id'), c.var.userId, kind.data, limit))
+    return c.json(store.topItems(c.req.param('id'), c.var.userId, kind.data, limitOf(c, 1000)))
   })
 
   app.put('/api/users/:id/follow', (c) => {
