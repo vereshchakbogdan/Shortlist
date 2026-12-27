@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Kind, ListDetail, Me } from '../../shared/types.ts'
 import { useGet } from './api.ts'
-import { PanelHeader, SegmentedControl } from './kit'
+import { FeedTabIcon, ProfileTabIcon } from './icons.tsx'
+import { PanelHeader, TabBar } from './kit'
 import { AddScreen, FeedScreen, ListScreen, PeopleScreen, ProfileScreen, TopScreen } from './screens.tsx'
 import { startParam } from './telegram.ts'
 import { KIND_LABEL } from './text.ts'
@@ -18,6 +19,10 @@ export type Screen =
 
 /** The two screens everything else opens from. */
 const ROOTS = [{ name: 'me' }, { name: 'feed' }] satisfies Screen[]
+const TABS = [
+  { label: 'Профиль', icon: <ProfileTabIcon /> },
+  { label: 'Лента', icon: <FeedTabIcon /> },
+]
 
 /** The name next to the back arrow; profiles and lists carry their own big one instead. */
 function barTitle(screen: Screen) {
@@ -57,10 +62,10 @@ function Shell({ me }: { me: Me }) {
   }
   const leave = () => setStack((s) => s.slice(0, -1))
 
-  // Going back lands where the person left off.
+  // Going back lands where the person left off; tapping the open tab again goes to its top.
   useLayoutEffect(() => {
     window.scrollTo({ top: scrolls.current[depth - 1] ?? 0, behavior: 'instant' })
-  }, [screen, depth])
+  }, [stack, depth])
 
   const props = { me, open }
   const key = JSON.stringify(screen)
@@ -72,17 +77,7 @@ function Shell({ me }: { me: Me }) {
           {title && <span role="heading" aria-level={1}>{title}</span>}
         </PanelHeader>
       )}
-      <main className={depth > 1 ? 'under-bar' : undefined}>
-        {depth === 1 && (
-          <nav className="roots">
-            <SegmentedControl
-              aria-label="Раздел"
-              segments={['Профиль', 'Лента']}
-              defaultIndex={ROOTS.findIndex((r) => r.name === screen.name)}
-              onChange={(i) => openRoot(ROOTS[i])}
-            />
-          </nav>
-        )}
+      <main className={depth > 1 ? 'under-bar' : 'over-tabs'}>
         {screen.name === 'me' && <ProfileScreen key={key} {...props} userId={me.user.id} />}
         {screen.name === 'feed' && <FeedScreen key={key} {...props} />}
         {screen.name === 'user' && <ProfileScreen key={key} {...props} userId={screen.id} />}
@@ -91,6 +86,11 @@ function Shell({ me }: { me: Me }) {
         {screen.name === 'list' && <ListScreen key={key} {...props} id={screen.id} onDeleted={leave} />}
         {screen.name === 'top' && <TopScreen key={key} {...screen} isMe={screen.userId === me.user.id} />}
       </main>
+      {depth === 1 && (
+        <nav className="tabs">
+          <TabBar tabs={TABS} defaultIndex={ROOTS.findIndex((r) => r.name === screen.name)} onChange={(i) => openRoot(ROOTS[i])} />
+        </nav>
+      )}
     </>
   )
 }

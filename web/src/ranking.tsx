@@ -9,20 +9,19 @@ import { Cover, Score } from './ui.tsx'
 
 interface RowProps {
   item: RankedItem
-  /** Its place in a chart; left out where the order means nothing. */
-  rank?: number
+  rank: number
   mine: boolean
   onOpen: (item: RankedItem) => void
 }
 
-export function Row({ item, rank, mine, onOpen }: RowProps) {
+function Row({ item, rank, mine, onOpen }: RowProps) {
   const lines = [item.subtitle, item.note].filter(Boolean)
   return (
     <Cell
       as="button"
       type="button"
       onClick={() => onOpen(item)}
-      start={<>{rank && <span className="rank">{rank}</span>}<Cover item={item} /></>}
+      start={<><span className="rank">{rank}</span><Cover item={item} /></>}
       end={<Cell.End label={<Score value={item.score} />} caption={!mine && item.myScore !== null ? `у вас ${item.myScore}` : undefined} />}
     >
       <Cell.Text title={item.title} description={lines[0]} caption={lines[1]} bold />

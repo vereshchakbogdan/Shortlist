@@ -7,12 +7,12 @@ import { api, refresh, useGet } from './api.ts'
 import type { Screen } from './App.tsx'
 import { FollowedIcon, RateIcon, SettingsIcon } from './icons.tsx'
 import { Cell, MultilineButton, PlusIcon, RegularButton, SectionList, ShareIcon, Spinner, Tabs, Text, TextField, useSnackbar } from './kit'
-import { Ranking, Row } from './ranking.tsx'
+import { Ranking } from './ranking.tsx'
 import { BioSheet, ListSheet, RateSheet, type RateTarget } from './sheets.tsx'
 import { share } from './telegram.ts'
 import { ago, ENTRIES, FOLLOWERS, KIND_LABEL, LISTS, plural, RATINGS, SEARCH_HINT, SUBTITLE_HINT } from './text.ts'
 import tmdbLogo from './tmdb.svg'
-import { Avatar, Cover, Empty, Pending, useAction } from './ui.tsx'
+import { Avatar, Cover, Empty, Pending, Score, useAction } from './ui.tsx'
 
 interface ScreenProps {
   me: Me
@@ -194,6 +194,44 @@ function groupByPerson(events: FeedEvent[]) {
   return groups
 }
 
+/** Ratings with a note get a card each; two or more bare ones share a row of posters. */
+function FeedRatings({ items, onOpen }: { items: RankedItem[]; onOpen: (item: RankedItem) => void }) {
+  const bare = items.filter((i) => !i.note)
+  const posters = bare.length > 1 ? bare : []
+  const cards = posters.length ? items.filter((i) => i.note) : items
+  return (
+    <>
+      {cards.map((item) => (
+        <button key={item.id} type="button" className="feed-card" onClick={() => onOpen(item)}>
+          <Cover item={item} />
+          <span className="feed-text">
+            <Text as="span" variant="body" weight="medium">{item.title}</Text>
+            <Text as="span" className="hint" variant="subheadline2" weight="regular">{item.subtitle}</Text>
+            {item.note && <Text as="span" className="feed-note" variant="subheadline1" weight="regular">{item.note}</Text>}
+          </span>
+          <span className="feed-score">
+            <Score value={item.score} />
+            {item.myScore !== null && <Text as="span" className="hint" variant="caption2" weight="regular">у вас {item.myScore}</Text>}
+          </span>
+        </button>
+      ))}
+      {posters.length > 0 && (
+        <div className="posters">
+          {posters.map((item) => (
+            <button key={item.id} type="button" onClick={() => onOpen(item)}>
+              <span className="poster">
+                <Cover item={item} />
+                <span className="poster-score"><Score value={item.score} /></span>
+              </span>
+              <Text as="span" className="poster-title" variant="caption2" weight="regular">{item.title}</Text>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 export function FeedScreen({ open }: ScreenProps) {
   const [limit, setLimit] = useState(50)
   const { data: events, error, pending, reload } = useGet<FeedEvent[]>(`/feed?limit=${limit}`)
@@ -217,18 +255,21 @@ export function FeedScreen({ open }: ScreenProps) {
         </SectionList.Item>
         {groupByPerson(events).map((group) => {
           const { user, at } = group[0]
+          const ratings = group.flatMap((e) => (e.type === 'rating' ? [e.item] : []))
+          const lists = group.flatMap((e) => (e.type === 'list' ? [e.list] : []))
+          const done = [
+            ratings.length && `${ratings.length} ${plural(ratings.length, RATINGS)}`,
+            lists.length && `${lists.length} ${plural(lists.length, LISTS)}`,
+          ].filter(Boolean).join(', ')
           return (
             <SectionList.Item key={`${user.id} ${at}`}>
               <Cell as="button" type="button" start={<Avatar user={user} />} end={<Cell.Part type="Chevron" />} onClick={() => open({ name: 'user', id: user.id })}>
-                <Cell.Text title={user.name} description={ago(at)} bold />
+                <Cell.Text title={user.name} description={`${done} · ${ago(at)}`} bold />
               </Cell>
-              {group.map((e) =>
-                e.type === 'rating' ? (
-                  <Row key={e.item.id} item={e.item} mine={false} onOpen={(item) => setRating({ item })} />
-                ) : (
-                  <ListCell key={e.list.id} list={e.list} onOpen={() => open({ name: 'list', id: e.list.id })} />
-                ),
-              )}
+              <FeedRatings items={ratings} onOpen={(item) => setRating({ item })} />
+              {lists.map((list) => (
+                <ListCell key={list.id} list={list} onOpen={() => open({ name: 'list', id: list.id })} />
+              ))}
             </SectionList.Item>
           )
         })}

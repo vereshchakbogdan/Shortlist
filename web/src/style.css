@@ -21,7 +21,15 @@ main {
 .loading { display: flex; justify-content: center; padding: 48px 0; }
 
 /* ---- navigation */
-.roots { padding: 4px var(--page-padding) 0; }
+.tabs {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
+  max-width: 640px;
+  margin: 0 auto;
+  --bottom-clearance: calc(16px + env(safe-area-inset-bottom));
+}
+.over-tabs { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
 
 /* ---- profile and list headers */
 .hero { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px var(--page-padding) 4px; text-align: center; overflow-wrap: anywhere; }
@@ -79,6 +87,25 @@ main {
   cursor: grab;
   touch-action: none;
 }
+
+/* ---- feed */
+.feed-card, .posters button { border: 0; background: none; color: inherit; text-align: start; }
+.feed-card { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 10px 16px 14px; }
+.feed-card .cover { width: 76px; height: 112px; }
+.feed-card .cover-square { height: 76px; }
+.feed-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.feed-note { margin-top: 6px; white-space: pre-line; }
+.feed-score { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+/* Square covers stand on the same line as posters. */
+.posters { display: flex; align-items: flex-end; gap: 10px; overflow-x: auto; padding: 10px 16px 14px; scrollbar-width: none; }
+.posters::-webkit-scrollbar { display: none; }
+.posters button { flex: none; width: 84px; padding: 0; }
+.poster { position: relative; display: block; }
+.poster .cover { width: 84px; height: 124px; }
+.poster .cover-square { height: 84px; }
+/* The badge is see-through, so it gets the card's own colour underneath. */
+.poster-score { position: absolute; right: 6px; bottom: 6px; display: flex; padding: 2px; border-radius: 8px; background: var(--tg-theme-section-bg-color); }
+.poster-title { display: block; margin-top: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* ---- empty states */
 .empty-actions { max-width: 360px; margin: -20px auto 0; padding: 0 32px 24px; }
