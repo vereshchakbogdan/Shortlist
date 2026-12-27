@@ -1,38 +1,31 @@
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import type { ReactNode } from 'react'
 import type { RankedItem } from '../../shared/types.ts'
+import { GripIcon } from './icons.tsx'
+import { Cell } from './kit'
 import { haptic } from './telegram.ts'
-import { Cover, Icon, Score } from './ui.tsx'
+import { Cover, Score } from './ui.tsx'
 
 interface RowProps {
   item: RankedItem
   rank: number
   mine: boolean
   onOpen: (item: RankedItem) => void
-  handle?: ReactNode
 }
 
-function Row({ item, rank, mine, onOpen, handle }: RowProps) {
-  const first = rank === 1
+function Row({ item, rank, mine, onOpen }: RowProps) {
+  const lines = [item.subtitle, item.note].filter(Boolean)
   return (
-    <div className={`rank-row ${first ? 'rank-first' : ''}`}>
-      <button type="button" className="row" onClick={() => onOpen(item)}>
-        <span className="rank">{rank}</span>
-        <Cover item={item} large={first} />
-        <span className="row-text">
-          <span className="row-title">{first ? <mark>{item.title}</mark> : item.title}</span>
-          {item.subtitle && <span className="muted">{item.subtitle}</span>}
-          {item.note && <span className="note">{item.note}</span>}
-        </span>
-        <span className="row-scores">
-          <Score value={item.score} />
-          {!mine && item.myScore !== null && <span className="my-score">у вас {item.myScore}</span>}
-        </span>
-      </button>
-      {handle}
-    </div>
+    <Cell
+      as="button"
+      type="button"
+      onClick={() => onOpen(item)}
+      start={<><span className="rank">{rank}</span><Cover item={item} /></>}
+      end={<Cell.End label={<Score value={item.score} />} caption={!mine && item.myScore !== null ? `у вас ${item.myScore}` : undefined} />}
+    >
+      <Cell.Text title={item.title} description={lines[0]} caption={lines[1]} bold />
+    </Cell>
   )
 }
 
@@ -41,17 +34,14 @@ function SortableRow(props: RowProps) {
   return (
     <li
       ref={s.setNodeRef}
-      className={s.isDragging ? 'dragging' : undefined}
+      className={s.isDragging ? 'sortable dragging' : 'sortable'}
       style={{ transform: CSS.Translate.toString(s.transform), transition: s.transition }}
     >
-      <Row
-        {...props}
-        handle={
-          <button type="button" className="icon-button grip" ref={s.setActivatorNodeRef} {...s.attributes} {...s.listeners} aria-label={`Переместить «${props.item.title}»`}>
-            <Icon name="grip" />
-          </button>
-        }
-      />
+      {/* Before the row, because the kit draws no separator under a row that ends its container. */}
+      <button type="button" className="grip" ref={s.setActivatorNodeRef} {...s.attributes} {...s.listeners} aria-label={`Переместить «${props.item.title}»`}>
+        <GripIcon />
+      </button>
+      <Row {...props} />
     </li>
   )
 }
@@ -84,7 +74,14 @@ export function Ranking({ items, mine, onOpen, onReorder }: {
     onReorder(arrayMove(items, index(active.id), index(over.id)))
   }
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={haptic.tick} onDragEnd={onDragEnd}>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      // Its hidden announcements would otherwise count as rows after the last one.
+      accessibility={{ container: document.body }}
+      onDragStart={haptic.tick}
+      onDragEnd={onDragEnd}
+    >
       <SortableContext items={items} strategy={verticalListSortingStrategy}>
         <ol className="rows">
           {items.map((item, i) => (

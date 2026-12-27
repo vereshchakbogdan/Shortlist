@@ -1,12 +1,17 @@
-import { useEffect, useState } from 'react'
-import type { Kind, ListDetail, ListSummary, Me, Profile, RankedItem, UserCard } from '../../shared/types.ts'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  KINDS, type ItemRef, type Kind, type ListDetail, type ListSummary, type Me, type Profile, type RankedItem, type SearchHit,
+  type MyItem, type UserCard,
+} from '../../shared/types.ts'
 import { api, refresh, useGet } from './api.ts'
 import type { Screen } from './App.tsx'
+import { FollowedIcon, SettingsIcon } from './icons.tsx'
+import { Cell, MultilineButton, PlusIcon, RegularButton, SectionList, ShareIcon, Spinner, Tabs, Text, TextField, useSnackbar } from './kit'
 import { Ranking } from './ranking.tsx'
-import { AddSheet, BioSheet, ListSheet, RateSheet } from './sheets.tsx'
-import { goBack, haptic, share } from './telegram.ts'
-import { ENTRIES, FOLLOWERS, KIND_LABEL, LISTS, plural, RATINGS, VISIBILITY_LABEL } from './text.ts'
-import { Avatar, Chips, Cover, Empty, Icon, Pending, toast, useAction } from './ui.tsx'
+import { BioSheet, ListSheet, RateSheet, type RateTarget } from './sheets.tsx'
+import { share } from './telegram.ts'
+import { ENTRIES, FOLLOWERS, KIND_LABEL, LISTS, plural, RATINGS, SEARCH_HINT, SUBTITLE_HINT, VISIBILITY_LABEL } from './text.ts'
+import { Avatar, Cover, Empty, Pending, useAction } from './ui.tsx'
 
 interface ScreenProps {
   me: Me
@@ -15,29 +20,75 @@ interface ScreenProps {
 
 const deepLink = (me: Me, param: string) => me.appLink && `${me.appLink}?startapp=${param}`
 
-function ListCard({ list, onOpen }: { list: ListSummary; onOpen: () => void }) {
+function useDebounced<T>(value: T, ms: number) {
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms)
+    return () => clearTimeout(timer)
+  }, [value, ms])
+  return settled
+}
+
+function Title({ children }: { children: ReactNode }) {
+  return (
+    <Text as="h1" className="title" apple={{ variant: 'largeTitle', weight: 'bold' }} material={{ variant: 'largeTitle', weight: 'medium' }}>
+      {children}
+    </Text>
+  )
+}
+
+/** The centred name, details and round actions on top of a profile or a list. */
+function Hero({ picture, title, details, text, children }: {
+  picture?: ReactNode
+  title: string
+  details: string
+  text?: string
+  children?: ReactNode
+}) {
+  return (
+    <header className="hero">
+      {picture}
+      <Text as="h1" apple={{ variant: 'title1', weight: 'bold' }} material={{ variant: 'title1', weight: 'medium' }}>{title}</Text>
+      <Text as="p" className="hint" variant="subheadline1" weight="regular">{details}</Text>
+      {text && <Text as="p" className="hero-text" variant="body" weight="regular">{text}</Text>}
+      {children && <div className="actions">{children}</div>}
+    </header>
+  )
+}
+
+/** A row that reads as a link: more items, a new list. */
+function ActionCell({ title, disabled, onClick }: { title: string; disabled?: boolean; onClick: () => void }) {
+  return (
+    <Cell as="button" type="button" disabled={disabled} onClick={onClick}>
+      <Cell.Text type="Accent" title={title} />
+    </Cell>
+  )
+}
+
+function ListCell({ list, onOpen }: { list: ListSummary; onOpen: () => void }) {
   const about = [
     `${list.count} ${plural(list.count, ENTRIES)}`,
     list.kind && KIND_LABEL[list.kind].toLowerCase(),
     list.visibility !== 'public' && VISIBILITY_LABEL[list.visibility].toLowerCase(),
   ]
+  const covers = list.covers.length ? list.covers : [{ kind: 'other' as const, title: list.title, cover: null }]
   return (
-    <button type="button" className="list-card" onClick={onOpen}>
-      <span className="fan" data-count={list.covers.length}>
-        {list.covers.map((c, i) => <Cover key={i} item={c} />)}
-      </span>
-      <span className="row-text">
-        <span className="list-title">{list.title}</span>
-        <span className="muted">{about.filter(Boolean).join(' · ')}</span>
-      </span>
-    </button>
+    <Cell
+      as="button"
+      type="button"
+      onClick={onOpen}
+      start={<span className="fan">{covers.map((c, i) => <Cover key={i} item={c} />)}</span>}
+      end={<Cell.Part type="Chevron" />}
+    >
+      <Cell.Text title={list.title} description={about.filter(Boolean).join(' · ')} bold />
+    </Cell>
   )
 }
 
 export function ProfileScreen({ me, open, userId, onAdd }: ScreenProps & { userId: string; onAdd: () => void }) {
   const { data: profile, error, reload } = useGet<Profile>(`/users/${userId}`)
   const [picked, setPicked] = useState<Kind | null>(null)
-  const [rating, setRating] = useState<RankedItem | null>(null)
+  const [rating, setRating] = useState<RateTarget | null>(null)
   const [sheet, setSheet] = useState<'list' | 'bio' | null>(null)
   const { busy, run } = useAction()
   if (!profile) return <Pending error={error} onRetry={reload} />
@@ -45,104 +96,92 @@ export function ProfileScreen({ me, open, userId, onAdd }: ScreenProps & { userI
   const { user, mine, following, stats, tops, lists } = profile
   const top = tops.find((t) => t.kind === picked) ?? tops[0]
   const link = deepLink(me, `u_${user.id}`)
+  const details = [
+    user.username && `@${user.username}`,
+    `${stats.ratings} ${plural(stats.ratings, RATINGS)}`,
+    `${stats.followers} ${plural(stats.followers, FOLLOWERS)}`,
+  ]
 
   const toggleFollow = () =>
     run(async () => {
       await api(following ? 'DELETE' : 'PUT', `/users/${user.id}/follow`)
-      haptic.success()
       refresh()
     })
 
   return (
     <>
-      <header className="profile">
-        <Avatar user={user} large />
-        <div className="profile-name">
-          <h1>{user.name}</h1>
-          {user.username && <p className="muted">@{user.username}</p>}
-        </div>
-        {(user.bio || mine) && (
-          <p className="bio">
-            {user.bio}{' '}
-            {mine && (
-              <button type="button" className="link" onClick={() => setSheet('bio')}>
-                {user.bio ? 'Изменить' : 'Рассказать о своих вкусах'}
-              </button>
-            )}
-          </p>
+      <Hero picture={<Avatar user={user} size={96} />} title={user.name} details={details.filter(Boolean).join(' · ')} text={user.bio}>
+        {mine ? (
+          <MultilineButton variant="plain" icon={<PlusIcon />} label="Новый список" onClick={() => setSheet('list')} />
+        ) : (
+          <MultilineButton
+            variant="plain"
+            icon={following ? <FollowedIcon /> : <PlusIcon />}
+            label={following ? 'Вы подписаны' : 'Подписаться'}
+            aria-pressed={following}
+            disabled={busy}
+            onClick={toggleFollow}
+          />
         )}
-        <p className="stats">
-          <span><b>{stats.ratings}</b> {plural(stats.ratings, RATINGS)}</span>
-          <span><b>{stats.lists}</b> {plural(stats.lists, LISTS)}</span>
-          <span><b>{stats.followers}</b> {plural(stats.followers, FOLLOWERS)}</span>
-        </p>
-        {(!mine || link) && (
-          <div className="actions">
-            {!mine && (
-              <button type="button" className={`button ${following ? '' : 'button-main'}`} disabled={busy} onClick={toggleFollow}>
-                {following ? 'Вы подписаны' : 'Подписаться'}
-              </button>
-            )}
-            {link && (
-              <button type="button" className="button" onClick={() => share(link, mine ? 'Мои топы в Shortlist' : `${user.name}: топы в Shortlist`)}>
-                <Icon name="share" /> Поделиться
-              </button>
-            )}
-          </div>
+        {link && (
+          <MultilineButton
+            variant="plain"
+            icon={<ShareIcon />}
+            label="Поделиться"
+            onClick={() => share(link, mine ? 'Мои топы в Shortlist' : `${user.name}: топы в Shortlist`)}
+          />
         )}
-      </header>
+        {mine && <MultilineButton variant="plain" icon={<SettingsIcon />} label="О себе" onClick={() => setSheet('bio')} />}
+      </Hero>
 
-      <section>
-        <h2>Топ</h2>
-        {top ? (
-          <>
+      {top ? (
+        <SectionList>
+          <SectionList.Item header={mine ? 'Мой топ' : 'Топ'}>
             {tops.length > 1 && (
-              <Chips label="Категория" options={tops.map((t) => ({ value: t.kind, label: KIND_LABEL[t.kind] }))} value={top.kind} onChange={setPicked} />
+              <Tabs
+                aria-label="Категория"
+                scrollable
+                tabs={tops.map((t) => KIND_LABEL[t.kind])}
+                activeTabIndex={tops.indexOf(top)}
+                onChange={(i) => setPicked(tops[i].kind)}
+              />
             )}
-            <Ranking items={top.items} mine={mine} onOpen={setRating} />
+            <Ranking items={top.items} mine={mine} onOpen={(item) => setRating({ item })} />
             {top.total > top.items.length && (
-              <button type="button" className="button button-wide" onClick={() => open({ name: 'top', userId: user.id, userName: user.name, kind: top.kind })}>
-                Весь топ, {top.total} {plural(top.total, ENTRIES)}
-              </button>
+              <ActionCell
+                title={`Весь топ: ${top.total} ${plural(top.total, ENTRIES)}`}
+                onClick={() => open({ name: 'top', userId: user.id, userName: user.name, kind: top.kind })}
+              />
             )}
-          </>
-        ) : mine ? (
-          <Empty title="Здесь будет ваш топ">
-            <p>Он сам соберётся из оценок: отдельно по фильмам, музыке, книгам и играм.</p>
-            <button type="button" className="button button-main" onClick={onAdd}>Поставить первую оценку</button>
-          </Empty>
-        ) : (
-          <Empty title="Оценок пока нет" />
-        )}
-      </section>
-
-      <section>
-        <div className="section-head">
-          <h2>Списки</h2>
-          {mine && (
-            <button type="button" className="button button-small" onClick={() => setSheet('list')}>
-              <Icon name="plus" /> Новый
-            </button>
-          )}
-        </div>
-        {lists.length ? (
-          <ul className="rows">
-            {lists.map((l) => (
-              <li key={l.id}><ListCard list={l} onOpen={() => open({ name: 'list', id: l.id })} /></li>
-            ))}
-          </ul>
-        ) : (
-          <Empty title={mine ? 'Соберите первый список' : 'Открытых списков нет'}>
-            {mine && <p>На любую тему: лучшее за год, что посмотреть с друзьями, альбомы в дорогу.</p>}
-          </Empty>
-        )}
-      </section>
-
-      {rating && <RateSheet item={rating} onClose={() => setRating(null)} />}
-      {sheet === 'bio' && <BioSheet user={user} onClose={() => setSheet(null)} />}
-      {sheet === 'list' && (
-        <ListSheet onClose={() => setSheet(null)} onDone={({ created }) => created && open({ name: 'list', id: created })} />
+          </SectionList.Item>
+        </SectionList>
+      ) : mine ? (
+        <Empty title="Здесь будет ваш топ" description="Он сам соберётся из оценок: отдельно по фильмам, музыке, книгам и играм.">
+          <RegularButton variant="filled" label="Поставить первую оценку" isFill isShine onClick={onAdd} />
+        </Empty>
+      ) : (
+        <Empty title="Оценок пока нет" />
       )}
+
+      {(mine || lists.length > 0) && (
+        <SectionList>
+          <SectionList.Item
+            header={lists.length ? `${stats.lists} ${plural(stats.lists, LISTS)}` : 'Списки'}
+            description={lists.length ? undefined : 'На любую тему: лучшее за год, что посмотреть с друзьями, альбомы в дорогу.'}
+          >
+            {lists.map((l) => <ListCell key={l.id} list={l} onOpen={() => open({ name: 'list', id: l.id })} />)}
+            {mine && !lists.length && <ActionCell title="Собрать первый список" onClick={() => setSheet('list')} />}
+          </SectionList.Item>
+        </SectionList>
+      )}
+
+      <RateSheet target={rating} onClose={() => setRating(null)} />
+      <BioSheet isOpen={sheet === 'bio'} user={user} onClose={() => setSheet(null)} />
+      <ListSheet
+        isOpen={sheet === 'list'}
+        onClose={() => setSheet(null)}
+        onDone={({ created }) => created && open({ name: 'list', id: created })}
+      />
     </>
   )
 }
@@ -150,137 +189,249 @@ export function ProfileScreen({ me, open, userId, onAdd }: ScreenProps & { userI
 export function TopScreen({ userId, userName, kind, isMe }: { userId: string; userName: string; kind: Kind; isMe: boolean }) {
   const [limit, setLimit] = useState(50)
   const { data: items, error, pending, reload } = useGet<RankedItem[]>(`/users/${userId}/top/${kind}?limit=${limit}`)
-  const [rating, setRating] = useState<RankedItem | null>(null)
+  const [rating, setRating] = useState<RateTarget | null>(null)
   if (!items) return <Pending error={error} onRetry={reload} />
   return (
     <>
-      <header className="list-head">
-        <p className="muted">{isMe ? 'Мой топ' : userName}</p>
-        <h1>{KIND_LABEL[kind]}</h1>
-      </header>
-      <Ranking items={items} mine={isMe} onOpen={setRating} />
-      {(pending || items.length === limit) && limit < 1000 && (
-        <button type="button" className="button button-wide" disabled={pending} onClick={() => setLimit(limit + 50)}>Показать ещё</button>
-      )}
-      {rating && <RateSheet item={rating} onClose={() => setRating(null)} />}
+      <Title>{KIND_LABEL[kind]}</Title>
+      <SectionList>
+        <SectionList.Item header={isMe ? 'Мой топ' : `Топ: ${userName}`}>
+          <Ranking items={items} mine={isMe} onOpen={(item) => setRating({ item })} />
+          {(pending || items.length === limit) && limit < 1000 && (
+            <ActionCell title="Показать ещё" disabled={pending} onClick={() => setLimit(limit + 50)} />
+          )}
+        </SectionList.Item>
+      </SectionList>
+      <RateSheet target={rating} onClose={() => setRating(null)} />
     </>
   )
 }
 
-export function ListScreen({ me, open, id }: ScreenProps & { id: string }) {
+export function ListScreen({ me, open, id, onDeleted }: ScreenProps & { id: string; onDeleted: () => void }) {
   const { data: list, error, reload, setData } = useGet<ListDetail>(`/lists/${id}`)
-  const [rating, setRating] = useState<RankedItem | null>(null)
-  const [sheet, setSheet] = useState<'add' | 'edit' | null>(null)
+  const [rating, setRating] = useState<RateTarget | null>(null)
+  const [editing, setEditing] = useState(false)
+  const { run } = useAction()
   if (!list) return <Pending error={error} onRetry={reload} />
 
   const { mine, items, owner } = list
   const link = list.visibility !== 'private' && deepLink(me, `l_${id}`)
+  const details = [
+    `${items.length} ${plural(items.length, ENTRIES)}`,
+    mine && (list.visibility === 'public' ? 'виден всем' : VISIBILITY_LABEL[list.visibility].toLowerCase()),
+  ]
+  const add = () => open({ name: 'add', list: { id, title: list.title, kind: list.kind } })
 
-  const reorder = (next: RankedItem[]) => {
+  const reorder = async (next: RankedItem[]) => {
     setData({ ...list, items: next })
-    api('PUT', `/lists/${id}/order`, { itemIds: next.map((i) => i.id) }).catch((e: Error) => {
-      toast(e.message)
-      reload()
-    })
+    if (!(await run(() => api('PUT', `/lists/${id}/order`, { itemIds: next.map((i) => i.id) })))) reload()
   }
 
   return (
     <>
-      <header className="list-head">
-        <h1>{list.title}</h1>
-        {list.description && <p>{list.description}</p>}
-        <div className="byline">
-          {mine ? (
-            <span className="muted">{list.visibility === 'public' ? 'Виден всем' : VISIBILITY_LABEL[list.visibility]}</span>
-          ) : (
-            <button type="button" className="author" onClick={() => open({ name: 'user', id: owner.id })}>
-              <Avatar user={owner} /> {owner.name}
-            </button>
-          )}
-          <span className="muted">{items.length} {plural(items.length, ENTRIES)}</span>
-        </div>
+      <Hero title={list.title} details={details.filter(Boolean).join(' · ')} text={list.description}>
         {(mine || link) && (
-          <div className="actions">
-            {mine && (
-              <button type="button" className="button button-main" onClick={() => setSheet('add')}>
-                <Icon name="plus" /> Добавить
-              </button>
-            )}
-            {link && (
-              <button type="button" className="button" onClick={() => share(link, `Список «${list.title}»`)}>
-                <Icon name="share" /> Поделиться
-              </button>
-            )}
-            {mine && (
-              <button type="button" className="button button-square" aria-label="Настройки списка" onClick={() => setSheet('edit')}>
-                <Icon name="edit" />
-              </button>
-            )}
-          </div>
+          <>
+            {mine && <MultilineButton variant="plain" icon={<PlusIcon />} label="Добавить" onClick={add} />}
+            {link && <MultilineButton variant="plain" icon={<ShareIcon />} label="Поделиться" onClick={() => share(link, `Список «${list.title}»`)} />}
+            {mine && <MultilineButton variant="plain" icon={<SettingsIcon />} label="Настроить" onClick={() => setEditing(true)} />}
+          </>
         )}
-      </header>
-      {items.length ? (
-        <Ranking items={items} mine={mine} onOpen={setRating} onReorder={mine && list.sort === 'manual' ? reorder : undefined} />
-      ) : (
-        <Empty title="В списке пусто">{mine && <p>Добавьте первую запись, и список начнёт собираться.</p>}</Empty>
+      </Hero>
+      {(!mine || items.length > 0) && (
+        <SectionList>
+          {!mine && (
+            <SectionList.Item>
+              <Cell as="button" type="button" start={<Avatar user={owner} />} end={<Cell.Part type="Chevron" />} onClick={() => open({ name: 'user', id: owner.id })}>
+                <Cell.Text title={owner.name} description="Автор списка" bold />
+              </Cell>
+            </SectionList.Item>
+          )}
+          {items.length > 0 && (
+            <SectionList.Item description={mine && list.sort === 'manual' && items.length > 1 ? 'Порядок меняется перетаскиванием за полоски справа.' : undefined}>
+              <Ranking
+                items={items}
+                mine={mine}
+                onOpen={(item) => setRating({ item })}
+                onReorder={mine && list.sort === 'manual' ? reorder : undefined}
+              />
+            </SectionList.Item>
+          )}
+        </SectionList>
       )}
-      {rating && <RateSheet item={rating} onClose={() => setRating(null)} />}
-      {sheet === 'add' && <AddSheet list={list} searchable={me.searchable} onClose={() => setSheet(null)} />}
-      {sheet === 'edit' && (
-        <ListSheet list={list} onClose={() => setSheet(null)} onDone={({ deleted }) => deleted && goBack()} />
+      {!items.length && (
+        <Empty title="В списке пусто" description={mine ? 'Добавьте первую запись, и список начнёт собираться.' : undefined}>
+          {mine && <RegularButton variant="filled" label="Добавить запись" isFill onClick={add} />}
+        </Empty>
       )}
+      <RateSheet target={rating} onClose={() => setRating(null)} />
+      <ListSheet isOpen={editing} list={list} onClose={() => setEditing(false)} onDone={({ deleted }) => deleted && onDeleted()} />
+    </>
+  )
+}
+
+/** Find something in a catalogue (or type it in) and score it. */
+export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' | 'title' | 'kind'> }) {
+  const [kind, setKind] = useState<Kind>(list?.kind ?? (me.searchable.includes('movie') ? 'movie' : 'music'))
+  const [text, setText] = useState('')
+  const [subtitle, setSubtitle] = useState('')
+  const [chosen, setChosen] = useState<RateTarget | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const { busy, run } = useAction()
+  const snackbar = useSnackbar()
+
+  const typed = text.trim()
+  const query = useDebounced(typed, 350)
+  const canSearch = me.searchable.includes(kind)
+  const results = useGet<SearchHit[]>(`/search?${new URLSearchParams({ kind, q: canSearch ? query : '' })}`)
+  const waiting = canSearch && typed.length > 1 && (results.pending || query !== typed)
+  // Hits kept from the previous query are fine while typing, but not under another category.
+  const hits = canSearch && typed.length > 1 ? (results.data ?? []).filter((h) => h.kind === kind) : []
+
+  const choose = (ref: ItemRef) => run(async () => setChosen({ item: await api<MyItem>('POST', '/items', ref), addTo: list?.id }))
+  const clear = () => {
+    setText('')
+    setSubtitle('')
+  }
+
+  return (
+    <>
+      <Title>{list ? 'Добавить' : 'Оценить'}</Title>
+      {list && <Text as="p" className="hint subtitle" variant="subheadline1" weight="regular">В список «{list.title}»</Text>}
+      <div className="search">
+        <TextField
+          ref={input}
+          type="search"
+          label={SEARCH_HINT[kind]}
+          value={text}
+          onChange={setText}
+          onClear={() => {
+            clear()
+            input.current?.focus()
+          }}
+          backgroundColor="section"
+          enterKeyHint="search"
+          autoComplete="off"
+          autoFocus={!!list}
+          maxLength={200}
+        />
+      </div>
+      {!list?.kind && (
+        <Tabs aria-label="Категория" scrollable tabs={KINDS.map((k) => KIND_LABEL[k])} activeTabIndex={KINDS.indexOf(kind)} onChange={(i) => setKind(KINDS[i])} />
+      )}
+      <div aria-busy={waiting}>
+        {!typed && (
+          <Empty
+            title={canSearch ? 'Что оцениваем?' : 'Впишите название'}
+            description={canSearch ? 'Найдите запись по названию и поставьте от 1 до 10.' : 'Поиска по этой категории нет, но добавить можно что угодно.'}
+          />
+        )}
+        {results.error && canSearch && !waiting && typed && <Empty title="Поиск не ответил" description={results.error} />}
+        {hits.length > 0 && (
+          <SectionList>
+            <SectionList.Item>
+              {hits.map((hit) => (
+                <Cell
+                  key={hit.token}
+                  as="button"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => choose({ token: hit.token })}
+                  start={<Cover item={hit} />}
+                  end={<Cell.Part type="Chevron" />}
+                >
+                  <Cell.Text title={hit.title} description={hit.subtitle} bold />
+                </Cell>
+              ))}
+            </SectionList.Item>
+          </SectionList>
+        )}
+        {waiting && !hits.length && <div className="loading" role="status" aria-label="Ищем"><Spinner size={28} /></div>}
+        {typed && !waiting && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              choose({ manual: { kind, title: typed, subtitle: subtitle.trim() } })
+            }}
+          >
+            <SectionList>
+              <SectionList.Item header={hits.length ? 'Нет в результатах?' : canSearch ? 'Ничего не нашлось' : 'Новая запись'}>
+                <Cell start={<Cover item={{ kind, title: typed, cover: null }} />}>
+                  <Cell.Text title={typed} description={KIND_LABEL[kind]} bold />
+                </Cell>
+                <div className="pad buttons manual">
+                  <TextField label={`${SUBTITLE_HINT[kind]} (необязательно)`} value={subtitle} onChange={setSubtitle} maxLength={200} autoComplete="off" />
+                  <RegularButton
+                    variant="tinted"
+                    label="Добавить вручную"
+                    isFill
+                    disabled={busy}
+                    onClick={() => choose({ manual: { kind, title: typed, subtitle: subtitle.trim() } })}
+                  />
+                </div>
+              </SectionList.Item>
+            </SectionList>
+          </form>
+        )}
+      </div>
+      <RateSheet
+        target={chosen}
+        onClose={() => setChosen(null)}
+        onSaved={(item) => {
+          snackbar.show({ title: `«${item.title}» сохранено`, position: 'top' })
+          clear()
+        }}
+      />
     </>
   )
 }
 
 export function PeopleScreen({ me, open }: ScreenProps) {
   const [text, setText] = useState('')
-  const [query, setQuery] = useState('')
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(text.trim()), 300)
-    return () => clearTimeout(timer)
-  }, [text])
+  const query = useDebounced(text.trim(), 300)
   const { data: people, error, reload } = useGet<UserCard[]>(`/users?${new URLSearchParams({ q: query })}`)
   const invite = deepLink(me, `u_${me.user.id}`)
 
   return (
     <>
-      <h1>Люди</h1>
-      <label className="search">
-        <Icon name="search" />
-        <input type="search" autoComplete="off" maxLength={64} aria-label="Имя или @username" placeholder="Имя или @username" value={text} onChange={(e) => setText(e.target.value)} />
-      </label>
+      <Title>Люди</Title>
+      <div className="search">
+        <TextField
+          type="search"
+          label="Имя или @username"
+          value={text}
+          onChange={setText}
+          onClear={() => setText('')}
+          backgroundColor="section"
+          autoComplete="off"
+          maxLength={64}
+        />
+      </div>
       {!people ? (
         <Pending error={error} onRetry={reload} />
-      ) : (
-        <section>
-          {!query && people.length > 0 && <h2>Подписки</h2>}
-          <ul className="rows">
+      ) : people.length ? (
+        <SectionList>
+          <SectionList.Item header={query ? undefined : 'Подписки'}>
             {people.map((p) => (
-              <li key={p.id}>
-                <button type="button" className="row" onClick={() => open({ name: 'user', id: p.id })}>
-                  <Avatar user={p} />
-                  <span className="row-text">
-                    <span className="row-title">{p.name}</span>
-                    <span className="muted">
-                      {[p.username && `@${p.username}`, `${p.ratings} ${plural(p.ratings, RATINGS)}`].filter(Boolean).join(' · ')}
-                    </span>
-                  </span>
-                </button>
-              </li>
+              <Cell key={p.id} as="button" type="button" start={<Avatar user={p} />} end={<Cell.Part type="Chevron" />} onClick={() => open({ name: 'user', id: p.id })}>
+                <Cell.Text
+                  title={p.name}
+                  description={[p.username && `@${p.username}`, `${p.ratings} ${plural(p.ratings, RATINGS)}`].filter(Boolean).join(' · ')}
+                  bold
+                />
+              </Cell>
             ))}
-          </ul>
-          {!people.length && (
-            <Empty title={query ? 'Никого не нашли' : 'Подписок пока нет'}>
-              <p>{query ? 'Возможно, человек ещё не открывал Shortlist.' : 'Найдите друзей по имени или позовите их сюда.'}</p>
-              {invite && (
-                <button type="button" className="button button-main" onClick={() => share(invite, 'Смотри мои топы и собирай свои в Shortlist')}>
-                  Позвать друзей
-                </button>
-              )}
-            </Empty>
+          </SectionList.Item>
+        </SectionList>
+      ) : (
+        <Empty
+          title={query ? 'Никого не нашли' : 'Подписок пока нет'}
+          description={query ? 'Возможно, человек ещё не открывал Shortlist.' : 'Найдите друзей по имени или позовите их сюда.'}
+        >
+          {invite && (
+            <RegularButton variant="filled" label="Позвать друзей" isFill onClick={() => share(invite, 'Смотри мои топы и собирай свои в Shortlist')} />
           )}
-        </section>
+        </Empty>
       )}
     </>
   )

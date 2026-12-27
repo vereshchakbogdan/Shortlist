@@ -42,7 +42,10 @@ npm test && npm run typecheck
 | --- | --- |
 | `server` | API (Hono), база (`node:sqlite`), проверка подписи Telegram, бот |
 | `web` | Интерфейс (React, Vite) |
+| `web/src/kit` | Компоненты интерфейса из [wallet_animations](https://github.com/ilyagrshn/wallet_animations) |
 | `shared` | Типы, общие для сервера и интерфейса |
+
+Компоненты в `web/src/kit` сделал Ilya Grishin, лицензия MIT лежит там же. Взято только нужное, с небольшими правками: русские подписи, клавиатура, доступность. На iOS и macOS интерфейс выглядит как Apple, на остальных платформах как Material. В браузере второй вариант открывается по `?dev=alice&platform=android`.
 
 ## Приватность
 

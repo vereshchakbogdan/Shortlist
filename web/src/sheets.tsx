@@ -1,87 +1,64 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
-  KINDS, type ItemRef, type Kind, type ListChoice, type ListDetail, type MyItem, type SearchHit, type Sort, type User,
-  type Visibility,
+  KINDS, SORTS, VISIBILITIES, type Kind, type ListChoice, type ListDetail, type MyItem, type User, type Visibility,
 } from '../../shared/types.ts'
 import { api, refresh, useGet } from './api.ts'
-import { confirmAction, haptic } from './telegram.ts'
-import { KIND_LABEL, SCORE_WORD, SEARCH_HINT, SUBTITLE_HINT, VISIBILITY_LABEL } from './text.ts'
-import { Chips, Cover, Icon, Sheet, useAction } from './ui.tsx'
+import { Cell, DropdownMenu, ModalView, PanelHeader, RegularButton, SectionList, SegmentedControl, TextField, Wheel } from './kit'
+import { confirmAction } from './telegram.ts'
+import { KIND_LABEL, SCORE_WORD, VISIBILITY_LABEL } from './text.ts'
+import { Cover, useAction } from './ui.tsx'
 
-const KIND_OPTIONS = KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))
-
-function ScorePicker({ value, onChange }: { value: number | null; onChange: (v: number) => void }) {
-  const set = (v: number) => {
-    const next = Math.min(10, Math.max(1, v))
-    if (next === value) return
-    haptic.tick()
-    onChange(next)
-  }
-  const fromPointer = (e: PointerEvent<HTMLDivElement>) => {
-    const box = e.currentTarget.getBoundingClientRect()
-    set(Math.ceil(((e.clientX - box.left) / box.width) * 10))
-  }
+function Sheet({ title, isOpen, onClose, children }: { title: string; isOpen: boolean; onClose: () => void; children: ReactNode }) {
   return (
-    <div className="picker">
-      <p className="picker-value">
-        <span className="picker-number">{value ?? '–'}</span>
-        <span>{SCORE_WORD[value ?? 0]}</span>
-      </p>
-      <div
-        className="picker-bars"
-        role="slider"
-        tabIndex={0}
-        aria-label="Оценка"
-        aria-valuemin={1}
-        aria-valuemax={10}
-        aria-valuenow={value ?? undefined}
-        aria-valuetext={value ? `${value}, ${SCORE_WORD[value]}` : SCORE_WORD[0]}
-        onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId)
-          fromPointer(e)
-        }}
-        onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && fromPointer(e)}
-        onKeyDown={(e) => {
-          const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]
-          if (!step) return
-          e.preventDefault()
-          set((value ?? 0) + step)
-        }}
-      >
-        {Array.from({ length: 10 }, (_, i) => (
-          <span key={i} className="picker-bar" data-on={value !== null && i < value} data-top={i >= 8}>
-            <i style={{ height: `${28 + i * 8}%` }} />
-          </span>
-        ))}
-      </div>
-    </div>
+    <ModalView isOpen={isOpen} onClose={onClose} aria-label={title}>
+      <PanelHeader left={<PanelHeader.CloseIcon />} onLeft={onClose}>{title}</PanelHeader>
+      <div className="sheet">{children}</div>
+    </ModalView>
   )
 }
 
-/** Score, note and list membership of one item. Nothing is saved until the button is pressed. */
-export function RateSheet({ item, addTo, onClose, onSaved }: {
+/** Keeps the last value while the sheet that shows it slides away. */
+function useLast<T>(value: T | null) {
+  const [last, setLast] = useState(value)
+  if (value !== null && value !== last) setLast(value)
+  return value ?? last
+}
+
+export interface RateTarget {
   item: MyItem
   /** A list to tick in advance, when the item is being added from that list. */
   addTo?: string
+}
+
+/** Score, note and list membership of one item. Nothing is saved until a button is pressed. */
+export function RateSheet({ target, onClose, onSaved }: {
+  target: RateTarget | null
   onClose: () => void
-  onSaved?: () => void
+  onSaved?: (item: MyItem) => void
 }) {
-  const [score, setScore] = useState(item.myScore)
+  const shown = useLast(target)
+  return (
+    <Sheet title="Ваша оценка" isOpen={!!target} onClose={onClose}>
+      {shown && <RateForm key={shown.item.id} {...shown} onClose={onClose} onSaved={onSaved} />}
+    </Sheet>
+  )
+}
+
+function RateForm({ item, addTo, onClose, onSaved }: RateTarget & { onClose: () => void; onSaved?: (item: MyItem) => void }) {
+  const [score, setScore] = useState(item.myScore ?? 7)
   const [note, setNote] = useState(item.myNote)
   const [toggled, setToggled] = useState<string[]>([])
   const { data: lists } = useGet<ListChoice[]>(`/items/${item.id}/lists`)
   const { busy, run } = useAction()
 
+  const rated = item.myScore !== null
   const isIn = (l: ListChoice) => (l.has || l.id === addTo) !== toggled.includes(l.id)
   const changedLists = lists?.filter((l) => isIn(l) !== l.has) ?? []
-  const ratingChanged = score !== item.myScore || (score !== null && note.trim() !== item.myNote)
 
-  const save = () =>
+  const save = (rating: 'set' | 'keep' | 'remove') =>
     run(async () => {
-      if (ratingChanged) {
-        if (score === null) await api('DELETE', `/ratings/${item.id}`)
-        else await api('PUT', `/ratings/${item.id}`, { score, note })
-      }
+      if (rating === 'set') await api('PUT', `/ratings/${item.id}`, { score, note })
+      if (rating === 'remove') await api('DELETE', `/ratings/${item.id}`)
       for (const l of changedLists) {
         if (l.has) await api('DELETE', `/lists/${l.id}/items/${item.id}`)
         else await api('POST', `/lists/${l.id}/items`, { id: item.id })
@@ -89,163 +66,48 @@ export function RateSheet({ item, addTo, onClose, onSaved }: {
     }).then((ok) => {
       refresh()
       if (!ok) return
-      haptic.success()
       onClose()
-      onSaved?.()
+      onSaved?.(item)
     })
 
   return (
-    <Sheet title="Ваша оценка" onClose={onClose}>
-      <div className="sheet-item">
-        <Cover item={item} />
-        <div>
-          <p className="row-title">{item.title}</p>
-          <p className="muted">{item.subtitle}</p>
-        </div>
+    <>
+      <div>
+        <Cell start={<Cover item={item} />}>
+          <Cell.Text title={item.title} description={item.subtitle} bold />
+        </Cell>
       </div>
-      <ScorePicker value={score} onChange={setScore} />
-      {score !== null && (
-        <>
-          <label className="field">
-            <span>Заметка</span>
-            <textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Почему именно столько" />
-          </label>
-          <button type="button" className="link" onClick={() => setScore(null)}>Убрать оценку</button>
-        </>
-      )}
+      <div className="wheel">
+        <Wheel value={score} onChange={setScore} max={10} suffix="" label="Оценка" valueText={`${score}, ${SCORE_WORD[score]}`} />
+        <p className="wheel-word hint" aria-hidden="true">{SCORE_WORD[score]}</p>
+      </div>
+      <div className="pad">
+        <TextField label="Заметка: почему именно столько" value={note} onChange={setNote} multiline maxLength={500} />
+      </div>
       {!!lists?.length && (
-        <fieldset className="field">
-          <legend>В списках</legend>
-          <div className="chips chips-wrap">
-            {lists.map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                className="chip"
-                aria-pressed={isIn(l)}
-                onClick={() => setToggled((t) => (t.includes(l.id) ? t.filter((id) => id !== l.id) : [...t, l.id]))}
-              >
-                {isIn(l) && <Icon name="check" />}
-                {l.title}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-      )}
-      <button type="button" className="button button-main" disabled={busy || (!ratingChanged && !changedLists.length)} onClick={save}>
-        Сохранить
-      </button>
-    </Sheet>
-  )
-}
-
-function useDebounced<T>(value: T, ms: number) {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), ms)
-    return () => clearTimeout(timer)
-  }, [value, ms])
-  return settled
-}
-
-/** Find something in a catalogue (or type it in) and score it. */
-export function AddSheet({ list, searchable, onClose }: {
-  list?: Pick<ListDetail, 'id' | 'kind'>
-  searchable: Kind[]
-  onClose: () => void
-}) {
-  const [kind, setKind] = useState<Kind>(list?.kind ?? (searchable.includes('movie') ? 'movie' : 'music'))
-  const [text, setText] = useState('')
-  const [subtitle, setSubtitle] = useState('')
-  const [chosen, setChosen] = useState<MyItem | null>(null)
-  const [saved, setSaved] = useState<string | null>(null)
-  const input = useRef<HTMLInputElement>(null)
-  const { busy, run } = useAction()
-
-  const query = useDebounced(text.trim(), 350)
-  const canSearch = searchable.includes(kind)
-  const results = useGet<SearchHit[]>(`/search?${new URLSearchParams({ kind, q: canSearch ? query : '' })}`)
-  const waiting = canSearch && text.trim().length > 1 && (results.pending || query !== text.trim())
-  // Hits kept from the previous query are fine while typing, but not under another category.
-  const hits = canSearch && text.trim().length > 1 ? (results.data ?? []).filter((h) => h.kind === kind) : []
-
-  const choose = (ref: ItemRef) => run(async () => setChosen(await api<MyItem>('POST', '/items', ref)))
-
-  return (
-    <Sheet title={list ? 'Добавить в список' : 'Оценить'} onClose={onClose} tall>
-      {!list?.kind && <Chips label="Категория" options={KIND_OPTIONS} value={kind} onChange={setKind} />}
-      <label className="search">
-        <Icon name="search" />
-        <input
-          ref={input}
-          autoFocus
-          type="search"
-          enterKeyHint="search"
-          autoComplete="off"
-          maxLength={200}
-          aria-label={SEARCH_HINT[kind]}
-          placeholder={SEARCH_HINT[kind]}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value)
-            setSaved(null)
-          }}
-        />
-      </label>
-      <div className="results" aria-busy={waiting}>
-        {saved && !text && <p className="muted" role="status">«{saved}» сохранено. Можно искать дальше.</p>}
-        {results.error && canSearch && !waiting && <p className="muted" role="alert">{results.error}</p>}
-        <ul className="rows">
-          {hits.map((hit) => (
-            <li key={hit.token}>
-              <button type="button" className="row" disabled={busy} onClick={() => choose({ token: hit.token })}>
-                <Cover item={hit} />
-                <span className="row-text">
-                  <span className="row-title">{hit.title}</span>
-                  <span className="muted">{hit.subtitle}</span>
-                </span>
-                <Icon name="plus" />
-              </button>
-            </li>
+        <div>
+          {lists.map((l) => (
+            <Cell.Switch
+              key={l.id}
+              value={isIn(l)}
+              onChange={() => setToggled((t) => (t.includes(l.id) ? t.filter((id) => id !== l.id) : [...t, l.id]))}
+            >
+              <Cell.Text title={l.title} />
+            </Cell.Switch>
           ))}
-        </ul>
-        {waiting && !hits.length && <div className="spinner" role="status" aria-label="Ищем" />}
-        {text.trim() && !waiting && (
-          <form
-            className="manual"
-            onSubmit={(e) => {
-              e.preventDefault()
-              choose({ manual: { kind, title: text.trim(), subtitle: subtitle.trim() } })
-            }}
-          >
-            <p>{hits.length ? 'Нет в результатах?' : canSearch ? 'Ничего не нашлось.' : 'Для этой категории поиска нет.'} Добавьте вручную:</p>
-            <p className="row-title">{text.trim()}</p>
-            <input
-              className="input"
-              maxLength={200}
-              value={subtitle}
-              onChange={(e) => setSubtitle(e.target.value)}
-              aria-label={SUBTITLE_HINT[kind]}
-              placeholder={`${SUBTITLE_HINT[kind]} (необязательно)`}
-            />
-            <button className="button" disabled={busy}>Добавить вручную</button>
-          </form>
+        </div>
+      )}
+      <div className="pad buttons">
+        <RegularButton variant="filled" label={rated ? `Сохранить ${score}` : `Поставить ${score}`} isFill isLoading={busy} onClick={() => save('set')} />
+        {rated ? (
+          <RegularButton variant="gray" label="Убрать оценку" isFill disabled={busy} onClick={() => save('remove')} />
+        ) : (
+          changedLists.length > 0 && (
+            <RegularButton variant="tinted" label="Сохранить без оценки" isFill disabled={busy} onClick={() => save('keep')} />
+          )
         )}
       </div>
-      {chosen && (
-        <RateSheet
-          item={chosen}
-          addTo={list?.id}
-          onClose={() => setChosen(null)}
-          onSaved={() => {
-            setSaved(chosen.title)
-            setText('')
-            setSubtitle('')
-            input.current?.focus()
-          }}
-        />
-      )}
-    </Sheet>
+    </>
   )
 }
 
@@ -255,39 +117,50 @@ const VISIBILITY_NOTE: Record<Visibility, string> = {
   private: 'Список видите только вы. Оценки из него тоже скрыты.',
 }
 
-const SORT_OPTIONS: { value: Sort; label: string }[] = [
-  { value: 'score', label: 'По оценкам' },
-  { value: 'manual', label: 'Свой порядок' },
-]
+const ANY_KIND = 'Всё подряд'
+const KIND_ITEMS = [ANY_KIND, ...KINDS.map((k) => KIND_LABEL[k])]
 
-export function ListSheet({ list, onClose, onDone }: {
-  /** The list to edit; omit to create one. */
+type ListResult = { created?: string; deleted?: boolean }
+
+/** Creates a list, or edits the given one. */
+export function ListSheet({ isOpen, list, onClose, onDone }: {
+  isOpen: boolean
   list?: ListDetail
   onClose: () => void
-  onDone: (result: { created?: string; deleted?: boolean }) => void
+  onDone?: (result: ListResult) => void
 }) {
+  return (
+    <Sheet title={list ? 'Настройки списка' : 'Новый список'} isOpen={isOpen} onClose={onClose}>
+      <ListForm
+        list={list}
+        onDone={(result) => {
+          onClose()
+          refresh()
+          onDone?.(result)
+        }}
+      />
+    </Sheet>
+  )
+}
+
+function ListForm({ list, onDone }: { list?: ListDetail; onDone: (result: ListResult) => void }) {
   const [title, setTitle] = useState(list?.title ?? '')
   const [description, setDescription] = useState(list?.description ?? '')
   const [kind, setKind] = useState<Kind | null>(list?.kind ?? null)
   const [visibility, setVisibility] = useState<Visibility>(list?.visibility ?? 'public')
-  const [sort, setSort] = useState<Sort>(list?.sort ?? 'score')
+  const [sort, setSort] = useState(list?.sort ?? 'score')
   const { busy, run } = useAction()
-
-  const finish = (result: { created?: string; deleted?: boolean }) => {
-    haptic.success()
-    refresh()
-    onClose()
-    onDone(result)
-  }
+  const kindLabel = kind ? KIND_LABEL[kind] : ANY_KIND
+  const ready = !!title.trim() && !busy
 
   const save = () =>
     run(async () => {
       const input = { title, description, kind, visibility, sort }
       if (list) {
         await api('PATCH', `/lists/${list.id}`, input)
-        finish({})
+        onDone({})
       } else {
-        finish({ created: (await api<{ id: string }>('POST', '/lists', input)).id })
+        onDone({ created: (await api<{ id: string }>('POST', '/lists', input)).id })
       }
     })
 
@@ -295,74 +168,85 @@ export function ListSheet({ list, onClose, onDone }: {
     if (!(await confirmAction(`Удалить список «${list!.title}»? Оценки останутся.`))) return
     await run(async () => {
       await api('DELETE', `/lists/${list!.id}`)
-      finish({ deleted: true })
+      onDone({ deleted: true })
     })
   }
 
   return (
-    <Sheet title={list ? 'Настройки списка' : 'Новый список'} onClose={onClose}>
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          save()
-        }}
-      >
-        <label className="field">
-          <span>Название</span>
-          <input className="input" required autoFocus={!list} maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Фильмы для дождливого вечера" />
-        </label>
-        <label className="field">
-          <span>Описание</span>
-          <textarea rows={2} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Необязательно" />
-        </label>
-        <div className="field">
-          <span>Что в списке</span>
-          <Chips label="Что в списке" options={[{ value: null, label: 'Всё подряд' }, ...KIND_OPTIONS]} value={kind} onChange={setKind} />
-        </div>
-        <div className="field">
-          <span>Порядок</span>
-          <Chips label="Порядок" options={SORT_OPTIONS} value={sort} onChange={setSort} />
-        </div>
-        <div className="field">
-          <span>Кому видно</span>
-          <Chips
-            label="Кому видно"
-            options={(['public', 'link', 'private'] as const).map((v) => ({ value: v, label: VISIBILITY_LABEL[v] }))}
-            value={visibility}
-            onChange={setVisibility}
-          />
-          <p className="muted">{VISIBILITY_NOTE[visibility]}</p>
-        </div>
-        <button className="button button-main" disabled={busy || !title.trim()}>{list ? 'Сохранить' : 'Создать список'}</button>
-        {list && <button type="button" className="link link-danger" disabled={busy} onClick={remove}>Удалить список</button>}
-      </form>
+    <form
+      className="sheet-form"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (ready) save()
+      }}
+    >
+      <div className="pad buttons">
+        <TextField label="Название списка" value={title} onChange={setTitle} maxLength={80} autoComplete="off" />
+        <TextField label="Описание" value={description} onChange={setDescription} multiline maxLength={500} />
+      </div>
+      <div>
+        <Cell
+          end={
+            <DropdownMenu
+              items={KIND_ITEMS}
+              value={kindLabel}
+              trigger={<Cell.Part type="Dropdown">{kindLabel}</Cell.Part>}
+              onChange={(item) => setKind(KINDS.find((k) => KIND_LABEL[k] === item) ?? null)}
+            />
+          }
+        >
+          <Cell.Text title="Что в списке" />
+        </Cell>
+      </div>
+      <div className="pad choice">
+        <span className="hint">Порядок</span>
+        <SegmentedControl aria-label="Порядок" segments={['По оценкам', 'Свой']} defaultIndex={SORTS.indexOf(sort)} onChange={(i) => setSort(SORTS[i])} />
+      </div>
+      <div className="pad choice">
+        <span className="hint">Кому виден</span>
+        <SegmentedControl
+          aria-label="Кому виден"
+          segments={VISIBILITIES.map((v) => VISIBILITY_LABEL[v])}
+          defaultIndex={VISIBILITIES.indexOf(visibility)}
+          onChange={(i) => setVisibility(VISIBILITIES[i])}
+        />
+        <span className="hint">{VISIBILITY_NOTE[visibility]}</span>
+      </div>
+      <div className="pad buttons">
+        <RegularButton variant="filled" label={list ? 'Сохранить' : 'Создать список'} isFill isLoading={busy} disabled={!ready} onClick={() => ready && save()} />
+        {list && (
+          <span className="danger">
+            <RegularButton variant="gray" label="Удалить список" isFill disabled={busy} onClick={remove} />
+          </span>
+        )}
+      </div>
+    </form>
+  )
+}
+
+export function BioSheet({ isOpen, user, onClose }: { isOpen: boolean; user: User; onClose: () => void }) {
+  return (
+    <Sheet title="О себе" isOpen={isOpen} onClose={onClose}>
+      <BioForm user={user} onClose={onClose} />
     </Sheet>
   )
 }
 
-export function BioSheet({ user, onClose }: { user: User; onClose: () => void }) {
+function BioForm({ user, onClose }: { user: User; onClose: () => void }) {
   const [bio, setBio] = useState(user.bio)
   const { busy, run } = useAction()
+  const save = () =>
+    run(async () => {
+      await api('PATCH', '/me', { bio })
+      refresh()
+      onClose()
+    })
   return (
-    <Sheet title="О себе" onClose={onClose}>
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          run(async () => {
-            await api('PATCH', '/me', { bio })
-            refresh()
-            onClose()
-          })
-        }}
-      >
-        <label className="field">
-          <span>Пара слов о вкусах</span>
-          <textarea autoFocus rows={3} maxLength={160} value={bio} onChange={(e) => setBio(e.target.value)} />
-        </label>
-        <button className="button button-main" disabled={busy}>Сохранить</button>
-      </form>
-    </Sheet>
+    <SectionList>
+      <div className="buttons">
+        <TextField label="Пара слов о вкусах" value={bio} onChange={setBio} multiline maxLength={160} backgroundColor="section" />
+        <RegularButton variant="filled" label="Сохранить" isFill isLoading={busy} onClick={save} />
+      </div>
+    </SectionList>
   )
 }

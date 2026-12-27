@@ -5,6 +5,8 @@ interface WebApp {
   initData: string
   initDataUnsafe: { start_param?: string }
   colorScheme: 'light' | 'dark'
+  platform: string
+  themeParams: { secondary_bg_color?: string }
   isVersionAtLeast(v: string): boolean
   ready(): void
   expand(): void
@@ -18,7 +20,7 @@ interface WebApp {
   BackButton: { show(): void; hide(): void; onClick(fn: () => void): void }
   HapticFeedback: {
     selectionChanged(): void
-    notificationOccurred(type: 'success' | 'error'): void
+    notificationOccurred(type: 'success' | 'error' | 'warning'): void
   }
 }
 
@@ -37,18 +39,24 @@ export const authorization = tg ? `tma ${tg.initData}` : devName ? `dev ${devNam
 
 export const hasNativeBack = supports('6.1')
 
+/** Which look the UI kit takes: iOS and macOS get Apple's, everyone else Material. */
+export const platform = tg?.platform ?? query.get('platform') ?? 'ios'
+export const themeParams = tg?.themeParams ?? {}
+
+export function setHeaderColor(color: string) {
+  if (supports('6.9')) tg!.setHeaderColor(color)
+}
+
 export function initTelegram() {
   const applyTheme = () => {
     const scheme = tg?.colorScheme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    document.documentElement.dataset.theme = scheme
-    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
-    if (supports('6.9')) {
-      tg!.setHeaderColor(bg)
-      tg!.setBackgroundColor(bg)
-    }
-    if (supports('7.10')) tg!.setBottomBarColor(bg)
+    document.documentElement.dataset.colorScheme = scheme
   }
   applyTheme()
+  // Named theme colours, so Telegram keeps them current when the theme changes.
+  setHeaderColor('secondary_bg_color')
+  if (supports('6.1')) tg!.setBackgroundColor('secondary_bg_color')
+  if (supports('7.10')) tg!.setBottomBarColor('secondary_bg_color')
   tg?.onEvent('themeChanged', applyTheme)
   tg?.expand()
   // Otherwise dragging a row down would drag the whole app away.
@@ -59,8 +67,7 @@ export function initTelegram() {
 
 export const haptic = {
   tick: () => supports('6.1') && tg!.HapticFeedback.selectionChanged(),
-  success: () => supports('6.1') && tg!.HapticFeedback.notificationOccurred('success'),
-  error: () => supports('6.1') && tg!.HapticFeedback.notificationOccurred('error'),
+  notify: (type: 'success' | 'error' | 'warning') => supports('6.1') && tg!.HapticFeedback.notificationOccurred(type),
 }
 
 export function confirmAction(message: string): Promise<boolean> {
