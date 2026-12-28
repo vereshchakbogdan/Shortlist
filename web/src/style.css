@@ -58,8 +58,8 @@ body:has(.tabs) { --bottom-clearance: calc(92px + env(safe-area-inset-bottom)); 
 .rows { margin: 0; padding: 0; list-style: none; }
 .rank { min-width: 20px; margin-right: 10px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--tg-theme-subtitle-text-color); }
 .rows > li:first-child .rank { color: var(--tg-theme-accent-text-color); }
-.score { --laurel: 28px; display: inline-flex; align-items: center; color: var(--tg-theme-text-color); }
-.score svg { height: var(--laurel); width: calc(var(--laurel) / 2); margin-right: -3px; color: var(--wreath); }
+.score { --laurel: 26px; display: inline-flex; align-items: center; color: var(--tg-theme-text-color); }
+.score svg { height: var(--laurel); width: calc(var(--laurel) * 14 / 24); margin-left: -4px; color: var(--wreath); }
 .score { --wreath: #d9d9de; }
 .score[data-medal='gold'] { --wreath: #e0a100; }
 .score[data-medal='silver'] { --wreath: #8c9bab; }
@@ -68,9 +68,9 @@ body:has(.tabs) { --bottom-clearance: calc(92px + env(safe-area-inset-bottom)); 
 [data-color-scheme='dark'] .score[data-medal='gold'] { --wreath: #ffc933; }
 [data-color-scheme='dark'] .score[data-medal='silver'] { --wreath: #c3cfdb; }
 [data-color-scheme='dark'] .score[data-medal='bronze'] { --wreath: #d68a50; }
-.score svg:last-child { margin: 0 0 0 -3px; transform: scaleX(-1); }
+.score svg:first-child { margin: 0 -4px 0 0; transform: scaleX(-1); }
 /* Wide enough for a 10, so that the wreaths of a column line up. */
-.score b { min-width: 20px; text-align: center; font-size: 17px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.score b { min-width: 23px; text-align: center; font-size: 17px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .cover {
   display: grid;
@@ -131,8 +131,8 @@ body:has(.tabs) { --bottom-clearance: calc(92px + env(safe-area-inset-bottom)); 
 .poster .cover { width: 84px; height: 124px; }
 .poster .cover-square { height: 84px; }
 .poster-score { position: absolute; right: 6px; bottom: 6px; display: flex; padding: 2px 4px; border-radius: 8px; background: var(--tg-theme-section-bg-color); }
-.poster-score .score { --laurel: 22px; }
-.poster-score .score b { font-size: 15px; line-height: 20px; }
+.poster-score .score { --laurel: 21px; }
+.poster-score .score b { min-width: 21px; font-size: 15px; line-height: 20px; }
 .poster-title { display: block; margin-top: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* ---- empty states */
