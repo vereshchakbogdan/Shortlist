@@ -7,6 +7,9 @@ import { createSources, POPULAR, type CatalogItem } from './sources.ts'
 
 export type { CatalogItem }
 
+/** The most that one search can turn up. */
+export const MAX_HITS = 300
+
 interface CatalogOptions {
   tmdbKey?: string
   secret: string
@@ -22,7 +25,7 @@ export function createCatalog(opts: CatalogOptions) {
   const { secret, popularFile, onPopular } = opts
   const sources = createSources(opts.tmdbKey)
 
-  const cache = new Map<string, { at: number; hits: SearchHit[] }>()
+  const cache = new Map<string, { at: number; items: CatalogItem[] }>()
   const CACHE_MS = 60 * 60 * 1000
 
   // The client gets a signed copy of every hit and returns it when adding, so nothing is
@@ -114,19 +117,19 @@ export function createCatalog(opts: CatalogOptions) {
     /** Fetches the popular works in advance, so that the first visitor does not wait for them. */
     warm: () => void Promise.all((Object.keys(sources) as SearchKind[]).map(loadPopular)),
 
-    async search(kind: SearchKind, query: string): Promise<SearchHit[]> {
+    async search(kind: SearchKind, query: string, limit: number): Promise<SearchHit[]> {
       const source = sources[kind]
       const q = query.trim().toLowerCase()
       if (!source || q.length < 2) return []
 
       const key = `${kind}:${q}`
       const cached = cache.get(key)
-      if (cached && Date.now() - cached.at < CACHE_MS) return cached.hits
+      if (cached && Date.now() - cached.at < CACHE_MS) return cached.items.slice(0, limit).map(toHit)
 
-      const hits = (await source.search(q)).filter((i) => i.title).slice(0, 20).map(toHit)
-      if (cache.size >= 1000) cache.delete(cache.keys().next().value!)
-      cache.set(key, { at: Date.now(), hits })
-      return hits
+      const items = (await source.search(q)).filter((i) => i.title).slice(0, MAX_HITS)
+      if (cache.size >= 300) cache.delete(cache.keys().next().value!)
+      cache.set(key, { at: Date.now(), items })
+      return items.slice(0, limit).map(toHit)
     },
 
     open(token: string): CatalogItem | null {

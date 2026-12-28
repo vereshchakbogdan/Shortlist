@@ -40,6 +40,9 @@ body:has(.tabs) { --bottom-clearance: calc(92px + env(safe-area-inset-bottom)); 
   var(--tg-theme-button-color); }
 .over-tabs { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
 
+/* On iOS the parts of the top bar are glass; on Android it is flat, and rows would show through. */
+body.material :has(+ main.under-bar) { background: var(--tg-theme-secondary-bg-color); }
+
 /* ---- profile and list headers */
 .hero { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px var(--page-padding) 4px; text-align: center; overflow-wrap: anywhere; }
 /* The bar with the back arrow already leaves enough air above. */

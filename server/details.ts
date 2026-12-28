@@ -1,5 +1,5 @@
 import type { ItemDetails } from '../shared/types.ts'
-import { deezerGet, getJson, persist, tmdbGet, year } from './sources.ts'
+import { deezerGet, getJson, ITUNES_COUNTRY, persist, tmdbGet, year } from './sources.ts'
 
 const MAX_TEXT = 4000
 const CAST = 6
@@ -63,7 +63,11 @@ async function deezer(type: string, id: string): Promise<ItemDetails> {
 
 async function itunes(type: string, id: string): Promise<ItemDetails> {
   const params = new URLSearchParams({ id, ...(type === 'album' && { entity: 'song', limit: '200' }) })
-  const { results } = await persist(3, () => getJson(`https://itunes.apple.com/lookup?${params}`))
+  const lookup = (country: string) =>
+    persist(3, () => getJson(`https://itunes.apple.com/lookup?${params}&country=${country}`)).then((reply) => reply.results)
+  let results = await lookup(ITUNES_COUNTRY)
+  // Not every store sells everything; popular albums come from the American one.
+  if (!results.length) results = await lookup('us')
   const [r, ...songs] = results
   if (!r) return NOTHING
   return {

@@ -12,7 +12,7 @@ import { Pending } from './ui.tsx'
 export type Screen =
   | { name: 'me' }
   | { name: 'feed' }
-  | { name: 'add'; list?: Pick<ListDetail, 'id' | 'title' | 'kind'>; draft?: { category: SearchKind; text: string } }
+  | { name: 'add'; list?: Pick<ListDetail, 'id' | 'title' | 'kind'>; draft?: { category: SearchKind; text: string; limit: number } }
   | { name: 'item'; id: string; preview?: Item; addTo?: string; removeFrom?: string }
   | { name: 'people' }
   | { name: 'user'; id: string }

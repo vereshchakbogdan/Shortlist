@@ -55,22 +55,43 @@ async function tmdb(path: string, type: TmdbType, key: string, params?: Record<s
   })
 }
 
-const tmdbSearch = (type: TmdbType, key: string) => (q: string) => tmdb(`search/${type}`, type, key, { query: q, include_adult: 'false' })
+const TMDB_PAGES = [1, 2, 3]
+const tmdbSearch = (type: TmdbType, key: string) => async (q: string) => {
+  const page = (n: number) => tmdb(`search/${type}`, type, key, { query: q, include_adult: 'false', page: String(n) })
+  // The first page is what people came for; the search still works without the others.
+  const pages = await Promise.all(TMDB_PAGES.map((n) => (n === 1 ? page(n) : page(n).catch(() => []))))
+  const seen = new Set<string>()
+  return pages.flat().filter((i) => !seen.has(i.ref) && seen.add(i.ref))
+}
 const tmdbTrending = (type: TmdbType, key: string) => () => tmdb(`trending/${type === 'multi' ? 'all' : type}/week`, type, key)
 
+type MusicType = keyof typeof MUSIC_LABEL
+const MUSIC_LABEL = { album: 'альбом', single: 'сингл', track: 'трек' }
+
+interface MusicWork {
+  type: MusicType
+  ref: string
+  title: string
+  artist: string
+  cover: string | null
+}
+
+const musicItem = ({ type, ref, title, artist, cover }: MusicWork): CatalogItem =>
+  ({ ref, kind: 'music', title, subtitle: join(artist, MUSIC_LABEL[type]), cover })
+
 /** Runs the album and track searches together; one of them is enough if the other fails. */
-async function albumsAndTracks(search: (type: 'album' | 'track') => Promise<CatalogItem[]>): Promise<CatalogItem[]> {
-  const found = await Promise.allSettled([search('album'), search('track')])
+async function albumsAndTracks(search: (type: 'album' | 'track') => Promise<MusicWork[]>): Promise<CatalogItem[]> {
+  const found = await Promise.allSettled([search('track'), search('album')])
   if (found[0].status === 'rejected' && found[1].status === 'rejected') throw found[0].reason
-  const [albums, tracks] = found.map((f) => {
-    if (f.status === 'rejected') return []
-    // Reissues and compilations repeat the same work; the first hit is the most popular one.
-    const seen = new Set<string>()
-    return f.value.filter((i) => {
-      const key = `${i.title}\n${i.subtitle}`.toLowerCase()
-      return !seen.has(key) && seen.add(key)
-    })
-  })
+  // Reissues and compilations repeat the same work, and most singles are a track once more.
+  // The first hit is the most popular one, and tracks go first to win over their singles.
+  const seen = new Set<string>()
+  const [tracks, albums] = found.map((f) => (f.status === 'rejected' ? [] : f.value).filter((w) => {
+    if (!w.title) return false
+    const song = w.type === 'album' ? 'album' : 'song'
+    const key = [song, w.artist, song === 'song' ? w.title.replace(/ [([](?:feat|ft)\..*$/i, '') : w.title].join('\n').toLowerCase()
+    return !seen.has(key) && seen.add(key)
+  }).map(musicItem))
   // Interleave so that neither albums nor tracks bury the other.
   const out: CatalogItem[] = []
   for (let i = 0; i < Math.max(albums.length, tracks.length); i++) {
@@ -83,7 +104,6 @@ async function albumsAndTracks(search: (type: 'album' | 'track') => Promise<Cata
 /** How many popular works to offer; fills whole rows of three. */
 export const POPULAR = 18
 
-const MUSIC_LABEL = { album: 'альбом', track: 'трек' }
 /** Short, so that the second music source still answers while the person is waiting. */
 const MUSIC_TIMEOUT = 4000
 
@@ -113,16 +133,23 @@ const deezerList = async (path: string, params: Record<string, string>): Promise
   return data
 }
 
-const deezerItem = (type: 'album' | 'track', r: any): CatalogItem => ({
+const deezerWork = (type: 'album' | 'track', r: any): MusicWork => ({
+  type: r.record_type === 'single' ? 'single' : type,
   ref: `deezer:${type}:${r.id}`,
-  kind: 'music',
   title: r.title,
-  subtitle: join(r.artist?.name, MUSIC_LABEL[type]),
+  artist: r.artist?.name,
   cover: (type === 'album' ? r : r.album)?.cover_medium ?? null,
 })
 
+/** The most Deezer gives at once. */
+const DEEZER_PAGE = 100
+
 const deezer = (q: string) =>
-  albumsAndTracks(async (type) => (await deezerList(`search/${type}`, { q, limit: '20' })).map((r) => deezerItem(type, r)))
+  albumsAndTracks(async (type) => {
+    const page = (index: number) => deezerList(`search/${type}`, { q, limit: String(DEEZER_PAGE), index: String(index) })
+    const pages = await Promise.all([page(0), type === 'track' ? page(DEEZER_PAGE).catch(() => []) : []])
+    return pages.flat().map((r) => deezerWork(type, r))
+  })
 
 /** The best known album of each artist in the chart: the album chart itself is mostly this week's releases. */
 async function deezerPopular(): Promise<CatalogItem[]> {
@@ -130,10 +157,11 @@ async function deezerPopular(): Promise<CatalogItem[]> {
   const albums = await Promise.all(
     artists.map(async (artist) => {
       const found = await deezerList('search/album', { q: artist.name, limit: '10' }).catch(() => [])
-      return found.find((a) => a.artist.id === artist.id)
+      const own = found.filter((a) => a.artist.id === artist.id)
+      return own.find((a) => a.record_type === 'album') ?? own[0]
     }),
   )
-  const items = albums.filter(Boolean).map((a) => deezerItem('album', a))
+  const items = albums.filter(Boolean).map((a) => musicItem(deezerWork('album', a)))
   if (!items.length) throw new Error('api.deezer.com: no popular albums')
   return items
 }
@@ -149,15 +177,18 @@ async function itunesPopular(): Promise<CatalogItem[]> {
   }))
 }
 
+/** The store that spells Russian artists in Cyrillic. */
+export const ITUNES_COUNTRY = 'ru'
+
 const itunes = (q: string) =>
   albumsAndTracks(async (type) => {
-    const params = new URLSearchParams({ term: q, media: 'music', entity: type === 'album' ? 'album' : 'song', limit: '20' })
+    const params = new URLSearchParams({ term: q, media: 'music', entity: type === 'album' ? 'album' : 'song', limit: '200', country: ITUNES_COUNTRY })
     const { results } = await persist(3, () => getJson(`https://itunes.apple.com/search?${params}`, {}, MUSIC_TIMEOUT))
-    return results.map((r: any) => ({
+    return results.map((r: any): MusicWork => ({
+      type: type === 'album' && / - Single$/.test(r.collectionName) ? 'single' : type,
       ref: `itunes:${type}:${type === 'album' ? r.collectionId : r.trackId}`,
-      kind: 'music',
       title: (type === 'album' ? r.collectionName : r.trackName)?.replace(/ - Single$/, ''),
-      subtitle: join(r.artistName, MUSIC_LABEL[type]),
+      artist: r.artistName,
       cover: r.artworkUrl100?.replace('100x100', '300x300') ?? null,
     }))
   })
@@ -190,7 +221,7 @@ function createMusicSearch(): Search {
 }
 
 async function openLibrary(q: string): Promise<CatalogItem[]> {
-  const params = new URLSearchParams({ q, limit: '20', lang: 'ru', fields: 'key,title,author_name,first_publish_year,cover_i' })
+  const params = new URLSearchParams({ q, limit: '100', lang: 'ru', fields: 'key,title,author_name,first_publish_year,cover_i' })
   const data = await getJson(`https://openlibrary.org/search.json?${params}`)
   return data.docs.map((r: any) => ({
     ref: `ol:${r.key}`,

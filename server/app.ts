@@ -4,7 +4,7 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { KINDS, SORTS, VISIBILITIES, type Me, type PopularHit } from '../shared/types.ts'
 import { devUser, verifyInitData } from './auth.ts'
-import type { Catalog } from './catalog.ts'
+import { MAX_HITS, type Catalog } from './catalog.ts'
 import { openLibraryCover, type Covers } from './covers.ts'
 import { MAX_LISTS, MAX_LIST_ITEMS, type Store } from './store.ts'
 
@@ -152,7 +152,7 @@ export function createApp({ store, catalog, covers, botToken, devAuth, appLink }
     if (!kind.success) return fail(400, 'Не выбрана категория')
     if (!allowSearch(c.var.userId)) return fail(429, 'Слишком много запросов. Подождите минуту')
     try {
-      return c.json(await catalog.search(kind.data, (c.req.query('q') ?? '').slice(0, 100)))
+      return c.json(await catalog.search(kind.data, (c.req.query('q') ?? '').slice(0, 100), limitOf(c, MAX_HITS)))
     } catch (e) {
       console.error('search failed:', e)
       return fail(502, 'Каталог не отвечает. Попробуйте позже или добавьте вручную')

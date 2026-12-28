@@ -422,6 +422,9 @@ function PopularGrid({ category, disabled, onChoose }: { category: SearchKind; d
 }
 
 const CATEGORIES = Object.keys(SEARCH_LABEL) as (keyof typeof SEARCH_LABEL)[]
+const FIRST_HITS = 30
+/** No search turns up more than this. */
+const MAX_HITS = 300
 const SCREEN_KINDS = ['movie', 'tv'] as const
 
 /** Find something in a catalogue (or type it in) and score it. */
@@ -431,6 +434,7 @@ export function AddScreen({ me, open, list, draft }: ScreenProps & Omit<Extract<
   /** What a hand-typed entry becomes. */
   const kind: Kind = category === 'screen' ? screenKind : category
   const [text, setText] = useState(draft?.text ?? '')
+  const [limit, setLimit] = useState(draft?.limit ?? FIRST_HITS)
   const [subtitle, setSubtitle] = useState('')
   const [chosen, setChosen] = useState<RateTarget | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -440,8 +444,10 @@ export function AddScreen({ me, open, list, draft }: ScreenProps & Omit<Extract<
   const typed = text.trim()
   const query = useDebounced(typed, 350)
   const canSearch = me.searchable.includes(kind)
-  const results = useGet<SearchHit[]>(`/search?${new URLSearchParams({ kind: category, q: canSearch ? query : '' })}`)
-  const waiting = canSearch && typed.length > 1 && (results.pending || query !== typed)
+  const results = useGet<SearchHit[]>(`/search?${new URLSearchParams({ kind: category, q: canSearch ? query : '', limit: String(limit) })}`)
+  /** More of the same is on its way, and what is already there stays. */
+  const growing = results.pending && query === typed && limit > FIRST_HITS && !!results.data?.length
+  const waiting = canSearch && typed.length > 1 && !growing && (results.pending || query !== typed)
   // Hits kept from the previous query are fine while typing, but not under another category.
   const hits = canSearch && typed.length > 1 ? (results.data ?? []).filter((h) => (category === 'screen' ? h.kind === 'movie' || h.kind === 'tv' : h.kind === category)) : []
 
@@ -455,7 +461,10 @@ export function AddScreen({ me, open, list, draft }: ScreenProps & Omit<Extract<
     <>
       {list && <Text as="p" className="hint subtitle" variant="subheadline1" weight="regular">В список «{list.title}»</Text>}
       {!list?.kind && (
-        <Tabs aria-label="Категория" scrollable tabs={CATEGORIES.map((k) => SEARCH_LABEL[k])} activeTabIndex={CATEGORIES.indexOf(category as keyof typeof SEARCH_LABEL)} onChange={(i) => setCategory(CATEGORIES[i])} />
+        <Tabs aria-label="Категория" scrollable tabs={CATEGORIES.map((k) => SEARCH_LABEL[k])} activeTabIndex={CATEGORIES.indexOf(category as keyof typeof SEARCH_LABEL)} onChange={(i) => {
+          setCategory(CATEGORIES[i])
+          setLimit(FIRST_HITS)
+        }} />
       )}
       <div className="search">
         <TextField
@@ -463,7 +472,10 @@ export function AddScreen({ me, open, list, draft }: ScreenProps & Omit<Extract<
           type="search"
           label={SEARCH_HINT[category]}
           value={text}
-          onChange={setText}
+          onChange={(next) => {
+            setText(next)
+            setLimit(FIRST_HITS)
+          }}
           onClear={() => {
             clear()
             input.current?.focus()
@@ -495,6 +507,9 @@ export function AddScreen({ me, open, list, draft }: ScreenProps & Omit<Extract<
                   <Cell.Text title={hit.title} description={seriesLabel(category, hit)} bold />
                 </Cell>
               ))}
+              {(growing || hits.length === limit) && limit < MAX_HITS && (
+                <ActionCell title="Показать ещё" disabled={growing} onClick={() => setLimit(Math.min(MAX_HITS, limit + 50))} />
+              )}
             </SectionList.Item>
           </SectionList>
         )}
@@ -533,7 +548,7 @@ export function AddScreen({ me, open, list, draft }: ScreenProps & Omit<Extract<
       <RateSheet
         target={chosen}
         onClose={() => setChosen(null)}
-        onDetails={(item) => open({ ...itemScreen(item), addTo: list?.id }, { name: 'add', list, draft: { category, text } })}
+        onDetails={(item) => open({ ...itemScreen(item), addTo: list?.id }, { name: 'add', list, draft: { category, text, limit } })}
         onSaved={(item) => {
           snackbar.show({ title: `«${item.title}» сохранено` })
           clear()

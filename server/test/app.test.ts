@@ -504,6 +504,36 @@ describe('catalogue', () => {
     assert.equal(store.details('x')!.details.text, 'Два')
   })
 
+  test('a long discography arrives in portions, without singles that repeat a track', async () => {
+    const artist = { name: 'Баста' }
+    const track = (id: number) => ({ id, title: `Трек ${id}`, artist, album: null })
+    reply({
+      'search/album': { data: [
+        { id: 1, title: 'Баста 3', artist, record_type: 'album' },
+        { id: 2, title: 'Трек 5 (feat. Гуф)', artist, record_type: 'single' },
+        { id: 3, title: 'Редкое', artist, record_type: 'single' },
+      ] },
+      'index=0': { data: Array.from({ length: 100 }, (_, i) => track(i)) },
+      'index=100': { data: Array.from({ length: 80 }, (_, i) => track(i + 100)) },
+    })
+    const get = async (limit: number) => (await api<SearchHit[]>('alice', 'GET', `/search?kind=music&q=баста&limit=${limit}`)).data
+    const first = await get(30)
+    assert.deepEqual(first.slice(0, 4).map((h) => `${h.title}, ${h.subtitle}`), ['Баста 3, Баста · альбом', 'Трек 0, Баста · трек', 'Редкое, Баста · сингл', 'Трек 1, Баста · трек'])
+    assert.equal(first.length, 30)
+    const all = await get(300)
+    assert.equal(all.length, 182)
+    assert.deepEqual(all.slice(0, 30).map((h) => h.token), first.map((h) => h.token))
+  })
+
+  test('films past the first page are found, and its failure alone fails the search', async (t) => {
+    t.mock.method(console, 'error', () => {})
+    const film = (id: number) => ({ id, title: `Дюна ${id}`, media_type: 'movie' })
+    reply({ 'page=1': { results: [film(1), film(2)] }, 'page=2': { results: [film(2), film(3)] } })
+    assert.deepEqual((await search('screen')).data.map((h) => h.title), ['Дюна 1', 'Дюна 2', 'Дюна 3'])
+    reply({ 'page=2': { results: [film(3)] } })
+    assert.equal((await search('screen', 'другое')).status, 502)
+  })
+
   test('games are no longer searched, but those already scored stay in the top', async () => {
     const list = await newList('alice')
     await rate('alice', await add('alice', list, 'Portal', 'game'), 9)
