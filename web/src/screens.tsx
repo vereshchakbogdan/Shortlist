@@ -89,8 +89,9 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
   const { user, mine, following, stats, tops, lists } = profile
   const top = tops.find((t) => t.kind === picked) ?? tops[0]
   const link = deepLink(me, `u_${user.id}`)
+  // Not everyone on Telegram has a username.
+  const handle = user.username ? `@${user.username}` : user.name
   const details = [
-    user.username && `@${user.username}`,
     `${stats.ratings} ${plural(stats.ratings, RATINGS)}`,
     `${stats.followers} ${plural(stats.followers, FOLLOWERS)}`,
   ]
@@ -103,7 +104,7 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
 
   return (
     <>
-      <Hero picture={<Avatar user={user} size={96} />} title={user.name} details={details.filter(Boolean).join(' · ')} text={user.bio}>
+      <Hero picture={<Avatar user={user} size={96} />} title={handle} details={details.join(' · ')} text={user.bio}>
         {mine ? (
           <>
             <MultilineButton variant="plain" icon={<RateIcon />} label="Оценить" onClick={() => open({ name: 'add' })} />
@@ -125,7 +126,7 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
             icon={<ShareIcon />}
             // Four buttons share the row on one's own profile, and the longer word would break in two.
             label={mine ? 'Ссылка' : 'Поделиться'}
-            onClick={() => share(link, mine ? 'Мои топы в Shortlist' : `${user.name}: топы в Shortlist`)}
+            onClick={() => share(link, mine ? 'Мои топы в Shortlist' : `${handle}: топы в Shortlist`)}
           />
         )}
         {mine && <MultilineButton variant="plain" icon={<SettingsIcon />} label="О себе" onClick={() => setSheet('bio')} />}
@@ -147,7 +148,7 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
             {top.total > top.items.length && (
               <ActionCell
                 title={`Весь топ: ${top.total} ${plural(top.total, ENTRIES)}`}
-                onClick={() => open({ name: 'top', userId: user.id, userName: user.name, kind: top.kind })}
+                onClick={() => open({ name: 'top', userId: user.id, userName: handle, kind: top.kind })}
               />
             )}
           </SectionList.Item>
