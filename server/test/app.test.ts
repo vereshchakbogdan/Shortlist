@@ -322,6 +322,32 @@ describe('catalogue', () => {
     assert.equal((await search('game')).data[0].title, 'Portal')
   })
 
+  test('music falls back to iTunes when Deezer is over its quota or down', async (t) => {
+    t.mock.method(console, 'error', () => {})
+    const itunes = {
+      'entity=album': { results: [{ collectionId: 1, collectionName: 'Kid A - Single', artistName: 'Radiohead', artworkUrl100: 'https://x/100x100bb.jpg' }] },
+      'entity=song': { results: [{ trackId: 2, trackName: 'Idioteque', artistName: 'Radiohead' }] },
+    }
+    reply({ 'deezer.com': { error: { type: 'Exception', message: 'Quota limit exceeded', code: 4 } }, ...itunes })
+    const { data } = await search('music')
+    assert.deepEqual(data.map((m) => m.title), ['Kid A', 'Idioteque'])
+    assert.equal(data[0].cover, 'https://x/300x300bb.jpg')
+    reply(itunes)
+    assert.equal((await search('music', 'other')).data.length, 2)
+    reply({})
+    assert.equal((await search('music', 'third')).status, 502)
+  })
+
+  test('music: one half of a source is enough, and nothing found is not an error', async (t) => {
+    t.mock.method(console, 'error', () => {})
+    reply({ 'deezer.com/search/track': { data: [{ id: 1, title: 'Idioteque', artist: { name: 'Radiohead' }, album: null }] } })
+    assert.deepEqual((await search('music')).data.map((m) => m.title), ['Idioteque'])
+    reply({ 'deezer.com': { data: [] } })
+    const { status, data } = await search('music', 'nothing')
+    assert.equal(status, 200)
+    assert.deepEqual(data, [])
+  })
+
   test('a forged hit is refused', async () => {
     reply({ storesearch: { items: [{ id: 400, name: 'Portal' }] } })
     const [hit] = (await search('game')).data

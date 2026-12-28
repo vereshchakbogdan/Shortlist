@@ -14,9 +14,9 @@ export interface CatalogItem {
 const join = (...parts: unknown[]) => parts.filter(Boolean).join(' · ')
 const year = (date: unknown) => (typeof date === 'string' ? date.slice(0, 4) : '')
 
-async function getJson(url: string, headers: Record<string, string> = {}): Promise<any> {
+async function getJson(url: string, headers: Record<string, string> = {}, timeout = 7000): Promise<any> {
   const request = () =>
-    fetch(url, { headers: { accept: 'application/json', ...headers }, signal: AbortSignal.timeout(7000) })
+    fetch(url, { headers: { accept: 'application/json', ...headers }, signal: AbortSignal.timeout(timeout) })
   // One more try after a dropped connection, but not after a timeout: the person is waiting.
   const res = await request().catch((e) => {
     if (e.name === 'TimeoutError') throw e
@@ -48,24 +48,19 @@ async function tmdb(type: 'movie' | 'tv', q: string, key: string): Promise<Catal
   })
 }
 
-async function deezer(q: string): Promise<CatalogItem[]> {
-  const search = async (type: 'album' | 'track') => {
-    const data = await getJson(`https://api.deezer.com/search/${type}?${new URLSearchParams({ q, limit: '20' })}`)
-    const seen = new Set<string>()
-    const items: CatalogItem[] = data.data.map((r: any) => ({
-      ref: `deezer:${type}:${r.id}`,
-      kind: 'music',
-      title: r.title,
-      subtitle: join(r.artist.name, type === 'album' ? 'альбом' : 'трек'),
-      cover: (type === 'album' ? r : r.album).cover_medium ?? null,
-    }))
+/** Runs the album and track searches together; one of them is enough if the other fails. */
+async function albumsAndTracks(search: (type: 'album' | 'track') => Promise<CatalogItem[]>): Promise<CatalogItem[]> {
+  const found = await Promise.allSettled([search('album'), search('track')])
+  if (found[0].status === 'rejected' && found[1].status === 'rejected') throw found[0].reason
+  const [albums, tracks] = found.map((f) => {
+    if (f.status === 'rejected') return []
     // Reissues and compilations repeat the same work; the first hit is the most popular one.
-    return items.filter((i) => {
+    const seen = new Set<string>()
+    return f.value.filter((i) => {
       const key = `${i.title}\n${i.subtitle}`.toLowerCase()
       return !seen.has(key) && seen.add(key)
     })
-  }
-  const [albums, tracks] = await Promise.all([search('album'), search('track')])
+  })
   // Interleave so that neither albums nor tracks bury the other.
   const out: CatalogItem[] = []
   for (let i = 0; i < Math.max(albums.length, tracks.length); i++) {
@@ -73,6 +68,80 @@ async function deezer(q: string): Promise<CatalogItem[]> {
     if (tracks[i]) out.push(tracks[i])
   }
   return out
+}
+
+const MUSIC_LABEL = { album: 'альбом', track: 'трек' }
+/** Short, so that the second music source still answers while the person is waiting. */
+const MUSIC_TIMEOUT = 4000
+
+/** Both services turn away some requests from shared hosting addresses and accept them a moment later. */
+async function persist<T>(tries: number, request: () => Promise<T>): Promise<T> {
+  for (let left = tries - 1; ; left--) {
+    try {
+      return await request()
+    } catch (e: any) {
+      if (!left || e.name === 'TimeoutError') throw e
+      await new Promise((done) => setTimeout(done, 500))
+    }
+  }
+}
+
+const deezer = (q: string) =>
+  albumsAndTracks(async (type) => {
+    const url = `https://api.deezer.com/search/${type}?${new URLSearchParams({ q, limit: '20' })}`
+    const found = await persist(2, async () => {
+      const reply = await getJson(url, {}, MUSIC_TIMEOUT)
+      // Deezer reports its own errors, the request quota included, with status 200.
+      if (!reply.data) throw new Error(`api.deezer.com: ${reply.error?.message ?? 'unexpected reply'}`)
+      return reply.data
+    })
+    return found.map((r: any) => ({
+      ref: `deezer:${type}:${r.id}`,
+      kind: 'music',
+      title: r.title,
+      subtitle: join(r.artist?.name, MUSIC_LABEL[type]),
+      cover: (type === 'album' ? r : r.album)?.cover_medium ?? null,
+    }))
+  })
+
+const itunes = (q: string) =>
+  albumsAndTracks(async (type) => {
+    const params = new URLSearchParams({ term: q, media: 'music', entity: type === 'album' ? 'album' : 'song', limit: '20' })
+    const { results } = await persist(3, () => getJson(`https://itunes.apple.com/search?${params}`, {}, MUSIC_TIMEOUT))
+    return results.map((r: any) => ({
+      ref: `itunes:${type}:${type === 'album' ? r.collectionId : r.trackId}`,
+      kind: 'music',
+      title: (type === 'album' ? r.collectionName : r.trackName)?.replace(/ - Single$/, ''),
+      subtitle: join(r.artistName, MUSIC_LABEL[type]),
+      cover: r.artworkUrl100?.replace('100x100', '300x300') ?? null,
+    }))
+  })
+
+/** Deezer first, iTunes when it fails or finds nothing. A failure puts Deezer second for a minute. */
+function createMusicSearch(): Provider {
+  let deezerDownUntil = 0
+  const tryDeezer = (q: string) =>
+    deezer(q).catch((e) => {
+      deezerDownUntil = Date.now() + 60_000
+      throw e
+    })
+  return async (q) => {
+    const sources = Date.now() < deezerDownUntil ? [itunes, tryDeezer] : [tryDeezer, itunes]
+    let failure: unknown
+    let answered = false
+    for (const source of sources) {
+      try {
+        const items = await source(q)
+        if (items.length) return items
+        answered = true
+      } catch (e) {
+        console.error('music source failed:', e)
+        failure = e
+      }
+    }
+    if (!answered) throw failure
+    return []
+  }
 }
 
 async function openLibrary(q: string): Promise<CatalogItem[]> {
@@ -108,7 +177,7 @@ export function createCatalog(opts: { tmdbKey?: string; secret: string }) {
       movie: (q: string) => tmdb('movie', q, tmdbKey),
       tv: (q: string) => tmdb('tv', q, tmdbKey),
     }),
-    music: deezer,
+    music: createMusicSearch(),
     book: openLibrary,
     game: steam,
   }
