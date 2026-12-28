@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto'
-import { KINDS, type Kind, type SearchHit } from '../shared/types.ts'
+import { KINDS, type Kind, type SearchHit, type SearchKind } from '../shared/types.ts'
 import { safeEqual } from './auth.ts'
 
 /** A work from an external catalogue, before it is stored. `ref` is unique across sources. */
@@ -26,7 +26,8 @@ async function getJson(url: string, headers: Record<string, string> = {}, timeou
   return res.json()
 }
 
-async function tmdb(type: 'movie' | 'tv', q: string, key: string): Promise<CatalogItem[]> {
+/** `multi` looks for films and series at once. */
+async function tmdb(type: 'movie' | 'tv' | 'multi', q: string, key: string): Promise<CatalogItem[]> {
   const url = new URL(`https://api.themoviedb.org/3/search/${type}`)
   url.search = new URLSearchParams({ query: q, language: 'ru-RU', include_adult: 'false' }).toString()
   // TMDB issues two credentials: a long v4 token (header) and a short v3 key (query).
@@ -35,12 +36,14 @@ async function tmdb(type: 'movie' | 'tv', q: string, key: string): Promise<Catal
   else url.searchParams.set('api_key', key)
 
   const data = await getJson(url.href, headers)
-  return data.results.map((r: any) => {
+  const works = data.results.map((r: any) => ({ ...r, kind: type === 'multi' ? r.media_type : type }))
+  // A search for both also returns people.
+  return works.filter((r: any) => r.kind === 'movie' || r.kind === 'tv').map((r: any) => {
     const title = r.title ?? r.name
     const original = r.original_title ?? r.original_name
     return {
-      ref: `tmdb:${type}:${r.id}`,
-      kind: type,
+      ref: `tmdb:${r.kind}:${r.id}`,
+      kind: r.kind,
       title,
       subtitle: join(year(r.release_date ?? r.first_air_date), original !== title && original),
       cover: r.poster_path ? `https://image.tmdb.org/t/p/w342${r.poster_path}` : null,
@@ -172,10 +175,11 @@ type Provider = (q: string) => Promise<CatalogItem[]>
 
 export function createCatalog(opts: { tmdbKey?: string; secret: string }) {
   const { tmdbKey, secret } = opts
-  const providers: Partial<Record<Kind, Provider>> = {
+  const providers: Partial<Record<SearchKind, Provider>> = {
     ...(tmdbKey && {
       movie: (q: string) => tmdb('movie', q, tmdbKey),
       tv: (q: string) => tmdb('tv', q, tmdbKey),
+      screen: (q: string) => tmdb('multi', q, tmdbKey),
     }),
     music: createMusicSearch(),
     book: openLibrary,
@@ -196,7 +200,7 @@ export function createCatalog(opts: { tmdbKey?: string; secret: string }) {
   return {
     searchable: KINDS.filter((k) => providers[k]),
 
-    async search(kind: Kind, query: string): Promise<SearchHit[]> {
+    async search(kind: SearchKind, query: string): Promise<SearchHit[]> {
       const provider = providers[kind]
       const q = query.trim().toLowerCase()
       if (!provider || q.length < 2) return []

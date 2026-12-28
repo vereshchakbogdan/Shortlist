@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  KINDS, type FeedEvent, type ItemRef, type Kind, type ListDetail, type ListSummary, type Me, type Profile, type RankedItem, type SearchHit,
+  type FeedEvent, type ItemRef, type Kind, type ListDetail, type ListSummary, type Me, type Profile, type RankedItem, type SearchHit, type SearchKind,
   type MyItem, type UserCard,
 } from '../../shared/types.ts'
 import { api, refresh, useGet } from './api.ts'
@@ -10,7 +10,7 @@ import { Cell, MultilineButton, PlusIcon, RegularButton, SectionList, ShareIcon,
 import { Ranking } from './ranking.tsx'
 import { BioSheet, ListSheet, RateSheet, type RateTarget } from './sheets.tsx'
 import { share } from './telegram.ts'
-import { ago, ENTRIES, FOLLOWERS, handleOf, KIND_LABEL, LISTS, plural, RATINGS, SEARCH_HINT, SUBTITLE_HINT } from './text.ts'
+import { ago, ENTRIES, FOLLOWERS, handleOf, KIND_LABEL, LISTS, plural, RATINGS, SEARCH_HINT, SEARCH_LABEL, SUBTITLE_HINT } from './text.ts'
 import tmdbLogo from './tmdb.svg'
 import { Avatar, Cover, Empty, Pending, Score, useAction } from './ui.tsx'
 
@@ -383,9 +383,15 @@ function TmdbCredit() {
   )
 }
 
+const CATEGORIES = Object.keys(SEARCH_LABEL) as (keyof typeof SEARCH_LABEL)[]
+const SCREEN_KINDS = ['movie', 'tv'] as const
+
 /** Find something in a catalogue (or type it in) and score it. */
 export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' | 'title' | 'kind'> }) {
-  const [kind, setKind] = useState<Kind>(list?.kind ?? (me.searchable.includes('movie') ? 'movie' : 'music'))
+  const [category, setCategory] = useState<SearchKind>(list?.kind ?? (me.searchable.includes('movie') ? 'screen' : 'music'))
+  const [screenKind, setScreenKind] = useState<(typeof SCREEN_KINDS)[number]>('movie')
+  /** What a hand-typed entry becomes. */
+  const kind: Kind = category === 'screen' ? screenKind : category
   const [text, setText] = useState('')
   const [subtitle, setSubtitle] = useState('')
   const [chosen, setChosen] = useState<RateTarget | null>(null)
@@ -396,10 +402,10 @@ export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' |
   const typed = text.trim()
   const query = useDebounced(typed, 350)
   const canSearch = me.searchable.includes(kind)
-  const results = useGet<SearchHit[]>(`/search?${new URLSearchParams({ kind, q: canSearch ? query : '' })}`)
+  const results = useGet<SearchHit[]>(`/search?${new URLSearchParams({ kind: category, q: canSearch ? query : '' })}`)
   const waiting = canSearch && typed.length > 1 && (results.pending || query !== typed)
   // Hits kept from the previous query are fine while typing, but not under another category.
-  const hits = canSearch && typed.length > 1 ? (results.data ?? []).filter((h) => h.kind === kind) : []
+  const hits = canSearch && typed.length > 1 ? (results.data ?? []).filter((h) => (category === 'screen' ? h.kind === 'movie' || h.kind === 'tv' : h.kind === category)) : []
 
   const choose = (ref: ItemRef) => run(async () => setChosen({ item: await api<MyItem>('POST', '/items', ref), addTo: list?.id }))
   const clear = () => {
@@ -410,11 +416,14 @@ export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' |
   return (
     <>
       {list && <Text as="p" className="hint subtitle" variant="subheadline1" weight="regular">В список «{list.title}»</Text>}
+      {!list?.kind && (
+        <Tabs aria-label="Категория" scrollable tabs={CATEGORIES.map((k) => SEARCH_LABEL[k])} activeTabIndex={CATEGORIES.indexOf(category as keyof typeof SEARCH_LABEL)} onChange={(i) => setCategory(CATEGORIES[i])} />
+      )}
       <div className="search">
         <TextField
           ref={input}
           type="search"
-          label={SEARCH_HINT[kind]}
+          label={SEARCH_HINT[category]}
           value={text}
           onChange={setText}
           onClear={() => {
@@ -428,9 +437,6 @@ export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' |
           maxLength={200}
         />
       </div>
-      {!list?.kind && (
-        <Tabs aria-label="Категория" scrollable tabs={KINDS.map((k) => KIND_LABEL[k])} activeTabIndex={KINDS.indexOf(kind)} onChange={(i) => setKind(KINDS[i])} />
-      )}
       <div aria-busy={waiting}>
         {!typed && (
           <Empty
@@ -452,7 +458,7 @@ export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' |
                   start={<Cover item={hit} />}
                   end={<Cell.Part type="Chevron" />}
                 >
-                  <Cell.Text title={hit.title} description={hit.subtitle} bold />
+                  <Cell.Text title={hit.title} description={category === 'screen' && hit.kind === 'tv' ? ['Сериал', hit.subtitle].filter(Boolean).join(' · ') : hit.subtitle} bold />
                 </Cell>
               ))}
             </SectionList.Item>
@@ -471,6 +477,9 @@ export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' |
                 <Cell start={<Cover item={{ kind, title: typed, cover: null }} />}>
                   <Cell.Text title={typed} description={KIND_LABEL[kind]} bold />
                 </Cell>
+                {category === 'screen' && (
+                  <Tabs aria-label="Что это" tabs={['Фильм', 'Сериал']} activeTabIndex={SCREEN_KINDS.indexOf(screenKind)} onChange={(i) => setScreenKind(SCREEN_KINDS[i])} />
+                )}
                 <div className="pad buttons manual">
                   <TextField label={`${SUBTITLE_HINT[kind]} (необязательно)`} value={subtitle} onChange={setSubtitle} maxLength={200} autoComplete="off" />
                   <RegularButton

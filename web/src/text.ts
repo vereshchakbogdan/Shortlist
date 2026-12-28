@@ -1,4 +1,4 @@
-import type { Kind, User } from '../../shared/types.ts'
+import type { Kind, SearchKind, User } from '../../shared/types.ts'
 
 export const KIND_LABEL: Record<Kind, string> = {
   movie: 'Фильмы',
@@ -9,7 +9,11 @@ export const KIND_LABEL: Record<Kind, string> = {
   other: 'Другое',
 }
 
-export const SEARCH_HINT: Record<Kind, string> = {
+/** The choice above the search field; films and series share one catalogue and one chip. */
+export const SEARCH_LABEL = { screen: 'Кино', music: 'Музыка', book: 'Книги', game: 'Игры', other: 'Другое' }
+
+export const SEARCH_HINT: Record<SearchKind, string> = {
+  screen: 'Фильм или сериал',
   movie: 'Название фильма',
   tv: 'Название сериала',
   music: 'Исполнитель, альбом или трек',

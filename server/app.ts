@@ -24,6 +24,7 @@ const fail = (status: 400 | 401 | 403 | 404 | 409 | 429 | 502, message: string):
 const text = (max: number) => z.string().trim().max(max)
 
 const kindSchema = z.enum(KINDS)
+const searchKindSchema = z.enum([...KINDS, 'screen'])
 const listSchema = z.object({
   title: text(80).min(1),
   description: text(500),
@@ -134,7 +135,7 @@ export function createApp({ store, catalog, botToken, devAuth, appLink }: AppOpt
   // ---- catalogue & ratings
 
   app.get('/api/search', async (c) => {
-    const kind = kindSchema.safeParse(c.req.query('kind'))
+    const kind = searchKindSchema.safeParse(c.req.query('kind'))
     if (!kind.success) return fail(400, 'Не выбрана категория')
     if (!allowSearch(c.var.userId)) return fail(429, 'Слишком много запросов. Подождите минуту')
     try {

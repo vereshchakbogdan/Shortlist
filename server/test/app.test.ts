@@ -306,6 +306,24 @@ describe('catalogue', () => {
     assert.equal(ids[0], ids[1])
   })
 
+  test('films and series are found together, people are left out', async () => {
+    reply({
+      '/search/multi': {
+        results: [
+          { id: 1, media_type: 'movie', title: 'Фарго', original_title: 'Fargo', release_date: '1996-03-08' },
+          { id: 1, media_type: 'tv', name: 'Фарго', original_name: 'Fargo', first_air_date: '2014-04-15' },
+          { id: 2, media_type: 'person', name: 'Фарго' },
+        ],
+      },
+      '/search/tv': { results: [{ id: 1, name: 'Фарго', original_name: 'Fargo', first_air_date: '2014-04-15' }] },
+    })
+    const { data } = await search('screen', 'фарго')
+    assert.deepEqual(data.map((h) => [h.kind, h.subtitle]), [['movie', '1996 · Fargo'], ['tv', '2014 · Fargo']])
+    const stored = async (token: string) => (await api('alice', 'POST', '/items', { token })).data.id
+    assert.equal(await stored(data[1].token), await stored((await search('tv', 'фарго')).data[0].token))
+    assert.notEqual(await stored(data[0].token), await stored(data[1].token))
+  })
+
   test('music, books and games are parsed', async () => {
     reply({
       'deezer.com/search/album': { data: [{ id: 1, title: 'Kid A', artist: { name: 'Radiohead' }, cover_medium: 'https://x/a.jpg' }] },

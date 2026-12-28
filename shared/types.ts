@@ -1,6 +1,9 @@
 export const KINDS = ['movie', 'tv', 'music', 'book', 'game', 'other'] as const
 export type Kind = (typeof KINDS)[number]
 
+/** What a search covers: one kind, or films and series together. */
+export type SearchKind = Kind | 'screen'
+
 export const VISIBILITIES = ['public', 'private'] as const
 export type Visibility = (typeof VISIBILITIES)[number]
 
