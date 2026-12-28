@@ -1,3 +1,4 @@
+/** Games are no longer offered; the kind stays for those already scored. */
 export const KINDS = ['movie', 'tv', 'music', 'book', 'game', 'other'] as const
 export type Kind = (typeof KINDS)[number]
 

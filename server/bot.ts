@@ -26,7 +26,7 @@ export function startBot(token: string, publicUrl: string | undefined) {
     if (match[1]) url.searchParams.set('startapp', match[1])
     await call('sendMessage', {
       chat_id: message.chat.id,
-      text: 'Оценивайте фильмы, музыку, книги и игры, собирайте из них списки и смотрите топы друзей.',
+      text: 'Оценивайте фильмы, сериалы, музыку и книги, собирайте из них списки и смотрите топы друзей.',
       reply_markup: { inline_keyboard: [[{ text: 'Открыть Shortlist', web_app: { url: url.href } }]] },
     })
   }

@@ -138,11 +138,9 @@ body:has(.tabs) { --bottom-clearance: calc(92px + env(safe-area-inset-bottom)); 
 /* ---- popular works */
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; padding: 4px 16px 16px; }
 body.apple .tiles { padding-top: 16px; }
-.tiles-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tiles button { min-width: 0; padding: 0; align-self: start; }
 .tiles .cover { width: 100%; height: auto; aspect-ratio: 2 / 3; }
 .tiles .cover-square { aspect-ratio: 1; }
-.tiles-wide .cover { aspect-ratio: 460 / 215; }
 .tile-title { display: -webkit-box; margin-top: 6px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; hyphens: auto; }
 .tile-text { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 

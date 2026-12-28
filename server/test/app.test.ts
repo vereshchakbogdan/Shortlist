@@ -324,20 +324,18 @@ describe('catalogue', () => {
     assert.notEqual(await stored(data[0].token), await stored(data[1].token))
   })
 
-  test('music, books and games are parsed', async () => {
+  test('music and books are parsed', async () => {
     reply({
       'deezer.com/search/album': { data: [{ id: 1, title: 'Kid A', artist: { name: 'Radiohead' }, cover_medium: 'https://x/a.jpg' }] },
       'deezer.com/search/track': {
         data: [1, 2].map((id) => ({ id, title: 'Idioteque', artist: { name: 'Radiohead' }, album: { cover_medium: 'https://x/t.jpg' } })),
       },
       'openlibrary.org': { docs: [{ key: '/works/1', title: 'Dune', author_name: ['Frank Herbert'], first_publish_year: 1965, cover_i: 5 }] },
-      storesearch: { items: [{ id: 400, name: 'Portal', tiny_image: 'https://x/p.jpg' }] },
     })
     const music = (await search('music')).data
     assert.deepEqual(music.map((m) => m.subtitle), ['Radiohead · альбом', 'Radiohead · трек'])
     assert.equal(music[1].cover, 'https://x/t.jpg')
     assert.equal((await search('book')).data[0].subtitle, 'Frank Herbert · 1965')
-    assert.equal((await search('game')).data[0].title, 'Portal')
   })
 
   test('music falls back to iTunes when Deezer is over its quota or down', async (t) => {
@@ -386,7 +384,7 @@ describe('catalogue', () => {
     assert.deepEqual((await api('alice', 'GET', '/popular?kind=other')).data, [])
   })
 
-  test('popular music, books and games are parsed; a failing source gives an empty list', async (t) => {
+  test('popular music and books are parsed; a failing source gives an empty list', async (t) => {
     t.mock.method(console, 'error', () => {})
     const popular = async (kind: string) => (await api<PopularHit[]>('alice', 'GET', `/popular?kind=${kind}`)).data
     reply({
@@ -396,20 +394,25 @@ describe('catalogue', () => {
         { key: '/works/1', title: 'Dune', editions: { docs: [{ title: 'Dyuna' }] } },
         { key: '/works/2', title: 'It', cover_i: 1, editions: { docs: [{ title: 'Оно', cover_i: 5 }] } },
       ] },
-      'search/results': { items: [{ name: 'Portal', logo: 'https://x/steam/apps/400/abc/capsule_sm_120.jpg' }, { name: 'No id', logo: 'https://x/' }] },
-      appdetails: { 400: { data: { header_image: 'https://x/header.jpg' } } },
     })
     assert.deepEqual((await popular('music')).map((p) => p.title), ['Kid A'])
     assert.deepEqual((await popular('book')).map((p) => [p.title, p.cover]), [['Оно', 'https://covers.openlibrary.org/b/id/5-M.jpg'], ['Dune', null]])
-    assert.deepEqual((await popular('game')).map((p) => [p.title, p.cover]), [['Portal', 'https://x/header.jpg']])
     reply({})
     assert.deepEqual((await popular('movie')), [])
   })
 
+  test('games are no longer searched, but those already scored stay in the top', async () => {
+    const list = await newList('alice')
+    await rate('alice', await add('alice', list, 'Portal', 'game'), 9)
+    assert.equal((await api<Me>('alice', 'GET', '/me')).data.searchable.includes('game'), false)
+    assert.deepEqual((await search('game')).data, [])
+    assert.deepEqual(titles((await api('alice', 'GET', `/users/${await idOf('alice')}/top/game`)).data), ['Portal'])
+  })
+
   test('a forged hit is refused', async () => {
-    reply({ storesearch: { items: [{ id: 400, name: 'Portal' }] } })
-    const [hit] = (await search('game')).data
-    const fake = Buffer.from(JSON.stringify({ ref: 'steam:400', kind: 'game', title: 'Взлом', subtitle: '', cover: null })).toString('base64url')
+    reply({ 'openlibrary.org': { docs: [{ key: '/works/1', title: 'Dune' }] } })
+    const [hit] = (await search('book')).data
+    const fake = Buffer.from(JSON.stringify({ ref: 'ol:/works/1', kind: 'book', title: 'Взлом', subtitle: '', cover: null })).toString('base64url')
     const list = await newList('alice')
     const token = `${fake}.${hit.token.split('.')[1]}`
     assert.equal((await api('alice', 'POST', `/lists/${list}/items`, { token })).status, 400)

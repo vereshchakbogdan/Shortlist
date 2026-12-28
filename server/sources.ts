@@ -76,7 +76,7 @@ async function albumsAndTracks(search: (type: 'album' | 'track') => Promise<Cata
   return out
 }
 
-/** How many popular works to offer; fills whole rows of two and of three. */
+/** How many popular works to offer; fills whole rows of three. */
 export const POPULAR = 18
 
 const MUSIC_LABEL = { album: 'альбом', track: 'трек' }
@@ -220,36 +220,6 @@ async function openLibraryPopular(): Promise<CatalogItem[]> {
   return [...russianFirst, ...rest]
 }
 
-async function steam(q: string): Promise<CatalogItem[]> {
-  const params = new URLSearchParams({ term: q, l: 'russian', cc: 'US' })
-  const data = await getJson(`https://store.steampowered.com/api/storesearch/?${params}`)
-  return data.items.map((r: any) => ({
-    ref: `steam:${r.id}`,
-    kind: 'game',
-    title: r.name,
-    subtitle: 'Steam',
-    cover: r.tiny_image ?? null,
-  }))
-}
-
-/** Steam's worldwide best sellers. */
-async function steamPopular(): Promise<CatalogItem[]> {
-  const params = new URLSearchParams({ filter: 'globaltopsellers', category1: '998', json: '1', l: 'russian', cc: 'US', count: String(POPULAR) })
-  const { items } = await getJson(`https://store.steampowered.com/search/results/?${params}`)
-  const games = await Promise.all(
-    items.map(async (r: any) => {
-      // The list has neither an id nor a usable picture: the first is in the logo's address, the second in the details.
-      const id = r.logo.match(/\/apps\/(\d+)\//)?.[1]
-      if (!id) return null
-      const details = await getJson(`https://store.steampowered.com/api/appdetails?${new URLSearchParams({ appids: id, filters: 'basic', l: 'russian', cc: 'US' })}`)
-        .then((d) => d[id]?.data)
-        .catch(() => null)
-      return { ref: `steam:${id}`, kind: 'game' as const, title: r.name, subtitle: 'Steam', cover: details?.header_image ?? r.logo }
-    }),
-  )
-  return games.filter((g) => g !== null)
-}
-
 type Search = (q: string) => Promise<CatalogItem[]>
 
 /** What can be searched, and what is popular there now. */
@@ -261,5 +231,4 @@ export const createSources = (tmdbKey?: string): Partial<Record<SearchKind, { se
   }),
   music: { search: createMusicSearch(), popular: () => deezerPopular().catch(itunesPopular) },
   book: { search: openLibrary, popular: openLibraryPopular },
-  game: { search: steam, popular: steamPopular },
 })

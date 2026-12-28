@@ -157,7 +157,7 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
           </SectionList.Item>
         </SectionList>
       ) : mine ? (
-        <Empty title="Здесь будет ваш топ" description="Он сам соберётся из оценок: отдельно по фильмам, музыке, книгам и играм.">
+        <Empty title="Здесь будет ваш топ" description="Он сам соберётся из оценок: отдельно по фильмам, сериалам, музыке и книгам.">
           <RegularButton variant="filled" label="Поставить первую оценку" isFill isShine onClick={() => open({ name: 'add' })} />
         </Empty>
       ) : (
@@ -396,7 +396,7 @@ function PopularGrid({ category, disabled, onChoose }: { category: SearchKind; d
   return (
     <SectionList>
       <SectionList.Item header={POPULAR_LABEL[category]}>
-        <div className={category === 'game' ? 'tiles tiles-wide' : 'tiles'} aria-busy={!hits}>
+        <div className="tiles" aria-busy={!hits}>
           {hits
             ? hits.map((hit) => (
                 <button key={hit.token} type="button" disabled={disabled} onClick={() => onChoose(hit)}>
@@ -405,15 +405,13 @@ function PopularGrid({ category, disabled, onChoose }: { category: SearchKind; d
                     {hit.myScore !== null && <span className="poster-score"><Score value={hit.myScore} /></span>}
                   </span>
                   <Text as="span" className="tile-title" variant="footnote" weight="medium">{hit.title}</Text>
-                  {hit.kind !== 'game' && (
-                    <Text as="span" className="hint tile-text" variant="caption2" weight="regular">
-                      {/* The year, the artist or the author; there is no room for the rest. */}
-                      {seriesLabel(category, { ...hit, subtitle: hit.subtitle.split(' · ')[0] })}
-                    </Text>
-                  )}
+                  <Text as="span" className="hint tile-text" variant="caption2" weight="regular">
+                    {/* The year, the artist or the author; there is no room for the rest. */}
+                    {seriesLabel(category, { ...hit, subtitle: hit.subtitle.split(' · ')[0] })}
+                  </Text>
                 </button>
               ))
-            : Array.from({ length: 9 }, (_, i) => <span key={i} className={category === 'music' || category === 'game' ? 'cover cover-square' : 'cover'} />)}
+            : Array.from({ length: 9 }, (_, i) => <span key={i} className={category === 'music' ? 'cover cover-square' : 'cover'} />)}
         </div>
       </SectionList.Item>
     </SectionList>

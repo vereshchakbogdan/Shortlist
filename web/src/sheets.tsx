@@ -109,7 +109,6 @@ function RateForm({ item, addTo, removeFrom, onClose, onSaved }: RateTarget & { 
 }
 
 const ANY_KIND = 'Всё подряд'
-const KIND_ITEMS = [ANY_KIND, ...KINDS.map((k) => KIND_LABEL[k])]
 
 type ListResult = { created?: string; deleted?: boolean }
 
@@ -141,6 +140,8 @@ function ListForm({ list, onDone }: { list?: ListDetail; onDone: (result: ListRe
   const [isPrivate, setPrivate] = useState(list?.visibility === 'private')
   const [sort, setSort] = useState(list?.sort ?? 'score')
   const { busy, run } = useAction()
+  // Games are no longer offered, but a list that is already about them can stay so.
+  const kinds = KINDS.filter((k) => k !== 'game' || list?.kind === 'game')
   const kindLabel = kind ? KIND_LABEL[kind] : ANY_KIND
   const ready = !!title.trim() && !busy
 
@@ -179,10 +180,10 @@ function ListForm({ list, onDone }: { list?: ListDetail; onDone: (result: ListRe
         <Cell
           end={
             <DropdownMenu
-              items={KIND_ITEMS}
+              items={[ANY_KIND, ...kinds.map((k) => KIND_LABEL[k])]}
               value={kindLabel}
               trigger={<Cell.Part type="Dropdown">{kindLabel}</Cell.Part>}
-              onChange={(item) => setKind(KINDS.find((k) => KIND_LABEL[k] === item) ?? null)}
+              onChange={(item) => setKind(kinds.find((k) => KIND_LABEL[k] === item) ?? null)}
             />
           }
         >

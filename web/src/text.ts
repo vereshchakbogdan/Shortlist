@@ -10,7 +10,7 @@ export const KIND_LABEL: Record<Kind, string> = {
 }
 
 /** The choice above the search field; films and series share one catalogue and one chip. */
-export const SEARCH_LABEL = { screen: 'Кино', music: 'Музыка', book: 'Книги', game: 'Игры', other: 'Другое' }
+export const SEARCH_LABEL = { screen: 'Кино', music: 'Музыка', book: 'Книги', other: 'Другое' }
 
 export const SEARCH_HINT: Record<SearchKind, string> = {
   screen: 'Фильм или сериал',
@@ -28,7 +28,7 @@ export const POPULAR_LABEL: Record<SearchKind, string> = {
   tv: 'Популярные сериалы за неделю',
   music: 'Популярные альбомы',
   book: 'Популярные книги',
-  game: 'Популярные игры',
+  game: '',
   other: '',
 }
 
