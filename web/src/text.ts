@@ -47,6 +47,18 @@ export const SCORE_WORD = [
   'Неплохо', 'Хорошо', 'Отлично', 'Великолепно', 'Шедевр',
 ]
 
+/** The button that saves a work for later. */
+export const WANT: Record<Kind, string> = {
+  movie: 'Хочу посмотреть',
+  tv: 'Хочу посмотреть',
+  music: 'Хочу послушать',
+  book: 'Хочу прочитать',
+  game: 'Хочу поиграть',
+  other: 'Хочу попробовать',
+}
+/** What that button says afterwards, and the name of the place where such works are. */
+export const WANTED = 'В планах'
+
 /** What a person goes by. Not everyone on Telegram has a username. */
 export const handleOf = (user: User) => (user.username ? `@${user.username}` : user.name)
 
@@ -74,6 +86,7 @@ export function plural(n: number, [one, few, many]: Forms) {
 }
 
 export const RATINGS: Forms = ['оценка', 'оценки', 'оценок']
+export const COMMENTS: Forms = ['комментарий', 'комментария', 'комментариев']
 export const LISTS: Forms = ['список', 'списка', 'списков']
 export const FOLLOWERS: Forms = ['подписчик', 'подписчика', 'подписчиков']
 export const ENTRIES: Forms = ['запись', 'записи', 'записей']

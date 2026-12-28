@@ -1,22 +1,25 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import type { Item, Kind, ListDetail, Me, SearchKind } from '../../shared/types.ts'
+import type { Kind, ListDetail, Me, MyItem, SearchKind } from '../../shared/types.ts'
 import { useGet } from './api.ts'
+import { FeedScreen, ReviewScreen, WantsScreen } from './feed.tsx'
 import { FeedTabIcon, ProfileTabIcon } from './icons.tsx'
 import { PanelHeader, TabBar } from './kit'
 import { ItemScreen } from './item.tsx'
-import { AddScreen, FeedScreen, ListScreen, PeopleScreen, ProfileScreen, TopScreen } from './screens.tsx'
+import { AddScreen, ListScreen, PeopleScreen, ProfileScreen, TopScreen } from './screens.tsx'
 import { startParam } from './telegram.ts'
-import { KIND_LABEL } from './text.ts'
+import { KIND_LABEL, WANTED } from './text.ts'
 import { Pending } from './ui.tsx'
 
 export type Screen =
   | { name: 'me' }
   | { name: 'feed' }
   | { name: 'add'; list?: Pick<ListDetail, 'id' | 'title' | 'kind'>; draft?: { category: SearchKind; text: string; limit: number } }
-  | { name: 'item'; id: string; preview?: Item; addTo?: string; removeFrom?: string }
+  | { name: 'item'; id: string; preview?: MyItem; addTo?: string; removeFrom?: string }
   | { name: 'people' }
   | { name: 'user'; id: string }
   | { name: 'list'; id: string }
+  | { name: 'review'; userId: string; itemId: string }
+  | { name: 'wants'; userId: string }
   | { name: 'top'; userId: string; userName: string; kind: Kind }
 
 /** What the bar at the bottom opens: the two root screens, and scoring something in between. */
@@ -31,6 +34,8 @@ const TAB_ITEMS = TABS.map(({ screen, ...tab }) => tab)
 function barTitle(screen: Screen) {
   if (screen.name === 'add') return screen.list ? 'Добавить' : 'Оценить'
   if (screen.name === 'people') return 'Люди'
+  if (screen.name === 'review') return 'Отзыв'
+  if (screen.name === 'wants') return WANTED
   if (screen.name === 'top') return KIND_LABEL[screen.kind]
 }
 
@@ -90,6 +95,8 @@ function Shell({ me }: { me: Me }) {
         {screen.name === 'people' && <PeopleScreen key={key} {...props} />}
         {screen.name === 'list' && <ListScreen key={key} {...props} id={screen.id} onDeleted={leave} />}
         {screen.name === 'item' && <ItemScreen key={key} {...props} {...screen} onRemoved={leave} />}
+        {screen.name === 'review' && <ReviewScreen key={key} {...props} {...screen} />}
+        {screen.name === 'wants' && <WantsScreen key={key} {...props} {...screen} />}
         {screen.name === 'top' && <TopScreen key={key} {...props} {...screen} isMe={screen.userId === me.user.id} />}
       </main>
       {depth === 1 && (

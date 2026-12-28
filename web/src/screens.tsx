@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  type FeedEvent, type Item, type ItemRef, type Kind, type ListDetail, type ListSummary, type Me, type PopularHit, type Profile, type RankedItem, type SearchHit, type SearchKind,
+  type ItemRef, type Kind, type ListDetail, type ListSummary, type Me, type PopularHit, type Profile, type RankedItem, type SearchHit, type SearchKind,
   type MyItem, type UserCard,
 } from '../../shared/types.ts'
 import { api, refresh, useGet } from './api.ts'
 import type { Screen } from './App.tsx'
+import { Posters } from './feed.tsx'
 import { FollowedIcon, PencilIcon, SettingsIcon } from './icons.tsx'
 import { Cell, MultilineButton, PlusIcon, RegularButton, SectionList, ShareIcon, Spinner, Tabs, Text, TextField, useSnackbar } from './kit'
 import { Ranking } from './ranking.tsx'
 import { BioSheet, ListSheet, RateSheet, type RateTarget } from './sheets.tsx'
 import { share } from './telegram.ts'
-import { ago, ENTRIES, FOLLOWERS, handleOf, KIND_LABEL, LISTS, plural, POPULAR_LABEL, RATINGS, SEARCH_HINT, SEARCH_LABEL, SUBTITLE_HINT } from './text.ts'
+import { ENTRIES, FOLLOWERS, handleOf, KIND_LABEL, LISTS, plural, POPULAR_LABEL, RATINGS, SEARCH_HINT, SEARCH_LABEL, SUBTITLE_HINT, WANTED } from './text.ts'
 import tmdbLogo from './tmdb.svg'
 import { Avatar, Cover, Empty, Pending, Score, useAction } from './ui.tsx'
 
@@ -23,8 +24,8 @@ export interface ScreenProps {
 export const deepLink = (me: Me, param: string) => me.appLink && `${me.appLink}?startapp=${param}`
 
 /** Keeps only what the page paints before its own data arrives. */
-const itemScreen = ({ id, kind, title, subtitle, cover }: Item): Extract<Screen, { name: 'item' }> =>
-  ({ name: 'item', id, preview: { id, kind, title, subtitle, cover } })
+export const itemScreen = ({ id, kind, title, subtitle, cover, myScore, myNote, myPrivate, myWant }: MyItem): Extract<Screen, { name: 'item' }> =>
+  ({ name: 'item', id, preview: { id, kind, title, subtitle, cover, myScore, myNote, myPrivate, myWant } })
 
 function useDebounced<T>(value: T, ms: number) {
   const [settled, setSettled] = useState(value)
@@ -66,7 +67,7 @@ export function ActionCell({ title, disabled, onClick }: { title: string; disabl
   )
 }
 
-function ListCell({ list, onOpen }: { list: ListSummary; onOpen: () => void }) {
+export function ListCell({ list, onOpen }: { list: ListSummary; onOpen: () => void }) {
   const about = [
     `${list.count} ${plural(list.count, ENTRIES)}`,
     list.kind && KIND_LABEL[list.kind].toLowerCase(),
@@ -93,7 +94,7 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
   const { busy, run } = useAction()
   if (!profile) return <Pending error={error} onRetry={reload} />
 
-  const { user, mine, following, stats, tops, lists } = profile
+  const { user, mine, following, stats, tops, lists, wants } = profile
   const top = tops.find((t) => t.kind === picked) ?? tops[0]
   const link = deepLink(me, `u_${user.id}`)
   const details = [
@@ -168,6 +169,15 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
         <Empty title="Оценок пока нет" />
       )}
 
+      {wants.total > 0 && (
+        <SectionList>
+          <SectionList.Item header={`${WANTED}: ${wants.total}`}>
+            <Posters items={wants.items} onOpen={(item) => open(itemScreen(item))} />
+            {wants.total > wants.items.length && <ActionCell title="Все планы" onClick={() => open({ name: 'wants', userId: user.id })} />}
+          </SectionList.Item>
+        </SectionList>
+      )}
+
       {(mine || lists.length > 0) && (
         <SectionList>
           <SectionList.Item
@@ -186,104 +196,6 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
         onClose={() => setSheet(null)}
         onDone={({ created }) => created && open({ name: 'list', id: created })}
       />
-    </>
-  )
-}
-
-/** Runs of events by one person become one block, so an evening of ratings does not repeat the name. */
-function groupByPerson(events: FeedEvent[]) {
-  const groups: FeedEvent[][] = []
-  for (const e of events) {
-    const last = groups.at(-1)
-    if (last?.[0].user.id === e.user.id) last.push(e)
-    else groups.push([e])
-  }
-  return groups
-}
-
-/** Ratings with a note get a card each; two or more bare ones share a row of posters. */
-function FeedRatings({ items, mine, onOpen }: { items: RankedItem[]; mine: boolean; onOpen: (item: RankedItem) => void }) {
-  const bare = items.filter((i) => !i.note)
-  const posters = bare.length > 1 ? bare : []
-  const cards = posters.length ? items.filter((i) => i.note) : items
-  return (
-    <>
-      {cards.map((item) => (
-        <button key={item.id} type="button" className="feed-card" onClick={() => onOpen(item)}>
-          <Cover item={item} />
-          <span className="feed-text">
-            <Text as="span" variant="body" weight="medium">{item.title}</Text>
-            <Text as="span" className="hint" variant="subheadline2" weight="regular">{item.subtitle}</Text>
-            {item.note && <Text as="span" className="feed-note" variant="subheadline1" weight="regular">{item.note}</Text>}
-          </span>
-          <span className="feed-score">
-            <Score value={item.score} />
-            {!mine && item.myScore !== null && <Text as="span" className="hint" variant="caption2" weight="regular">у вас {item.myScore}</Text>}
-          </span>
-        </button>
-      ))}
-      {posters.length > 0 && (
-        <div className="posters">
-          {posters.map((item) => (
-            <button key={item.id} type="button" onClick={() => onOpen(item)}>
-              <span className="poster">
-                <Cover item={item} />
-                <span className="poster-score"><Score value={item.score} /></span>
-              </span>
-              <Text as="span" className="poster-title" variant="caption2" weight="regular">{item.title}</Text>
-            </button>
-          ))}
-        </div>
-      )}
-    </>
-  )
-}
-
-export function FeedScreen({ me, open }: ScreenProps) {
-  const [limit, setLimit] = useState(50)
-  const { data: events, error, pending, reload } = useGet<FeedEvent[]>(`/feed?limit=${limit}`)
-  if (!events) return <Pending error={error} onRetry={reload} />
-  if (!events.length) {
-    return (
-      <Empty title="В ленте пока пусто" description="Здесь видно, что оценивают и собирают в списки все в Shortlist. Начните первым.">
-        <RegularButton variant="filled" label="Поставить оценку" isFill onClick={() => open({ name: 'add' })} />
-      </Empty>
-    )
-  }
-  return (
-    <>
-      <SectionList>
-        <SectionList.Item>
-          <Cell as="button" type="button" end={<Cell.Part type="Chevron" />} onClick={() => open({ name: 'people' })}>
-            <Cell.Text title="Найти людей" />
-          </Cell>
-        </SectionList.Item>
-        {groupByPerson(events).map((group) => {
-          const { user, at } = group[0]
-          const ratings = group.flatMap((e) => (e.type === 'rating' ? [e.item] : []))
-          const lists = group.flatMap((e) => (e.type === 'list' ? [e.list] : []))
-          const done = [
-            ratings.length && `${ratings.length} ${plural(ratings.length, RATINGS)}`,
-            lists.length && `${lists.length} ${plural(lists.length, LISTS)}`,
-          ].filter(Boolean).join(', ')
-          return (
-            <SectionList.Item key={`${user.id} ${at}`}>
-              <Cell as="button" type="button" start={<Avatar user={user} />} end={<Cell.Part type="Chevron" />} onClick={() => open({ name: 'user', id: user.id })}>
-                <Cell.Text title={handleOf(user)} description={`${done} · ${ago(at)}`} bold />
-              </Cell>
-              <FeedRatings items={ratings} mine={user.id === me.user.id} onOpen={(item) => open(itemScreen(item))} />
-              {lists.map((list) => (
-                <ListCell key={list.id} list={list} onOpen={() => open({ name: 'list', id: list.id })} />
-              ))}
-            </SectionList.Item>
-          )
-        })}
-        {(pending || events.length === limit) && limit < 500 && (
-          <SectionList.Item>
-            <ActionCell title="Показать ещё" disabled={pending} onClick={() => setLimit(limit + 50)} />
-          </SectionList.Item>
-        )}
-      </SectionList>
     </>
   )
 }
@@ -451,7 +363,11 @@ export function AddScreen({ me, open, list, draft }: ScreenProps & Omit<Extract<
   // Hits kept from the previous query are fine while typing, but not under another category.
   const hits = canSearch && typed.length > 1 ? (results.data ?? []).filter((h) => (category === 'screen' ? h.kind === 'movie' || h.kind === 'tv' : h.kind === category)) : []
 
+  /** Scores at once. */
   const choose = (ref: ItemRef) => run(async () => setChosen({ item: await api<MyItem>('POST', '/items', ref), addTo: list?.id }))
+  const details = (item: MyItem) => open({ ...itemScreen(item), addTo: list?.id }, { name: 'add', list, draft: { category, text, limit } })
+  /** Opens the page of a work, except when filling a list: there every extra step repeats many times. */
+  const visit = (hit: SearchHit) => (list ? choose({ token: hit.token }) : run(async () => details(await api<MyItem>('POST', '/items', { token: hit.token }))))
   const clear = () => {
     setText('')
     setSubtitle('')
@@ -488,7 +404,7 @@ export function AddScreen({ me, open, list, draft }: ScreenProps & Omit<Extract<
         />
       </div>
       <div aria-busy={waiting}>
-        {!typed && canSearch && <PopularGrid category={category} disabled={busy} onChoose={(hit) => choose({ token: hit.token })} />}
+        {!typed && canSearch && <PopularGrid category={category} disabled={busy} onChoose={visit} />}
         {!typed && !canSearch && <Empty title="Впишите название" description="Поиска по этой категории нет, но добавить можно что угодно." />}
         {results.error && canSearch && !waiting && typed && <Empty title="Поиск не ответил" description={results.error} />}
         {hits.length > 0 && (
@@ -500,7 +416,7 @@ export function AddScreen({ me, open, list, draft }: ScreenProps & Omit<Extract<
                   as="button"
                   type="button"
                   disabled={busy}
-                  onClick={() => choose({ token: hit.token })}
+                  onClick={() => visit(hit)}
                   start={<Cover item={hit} />}
                   end={<Cell.Part type="Chevron" />}
                 >
@@ -548,7 +464,7 @@ export function AddScreen({ me, open, list, draft }: ScreenProps & Omit<Extract<
       <RateSheet
         target={chosen}
         onClose={() => setChosen(null)}
-        onDetails={(item) => open({ ...itemScreen(item), addTo: list?.id }, { name: 'add', list, draft: { category, text, limit } })}
+        onDetails={details}
         onSaved={(item) => {
           snackbar.show({ title: `«${item.title}» сохранено` })
           clear()

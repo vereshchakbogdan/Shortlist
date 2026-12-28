@@ -58,7 +58,9 @@ body.material :has(+ main.under-bar) { background: var(--tg-theme-secondary-bg-c
 .bio { padding: 4px 8px; border: 0; background: none; color: inherit; font: inherit; white-space: pre-line; }
 .bio svg { margin-left: 2px; vertical-align: -2px; color: var(--tg-theme-subtitle-text-color); }
 .bio-empty, .bio-empty svg { color: var(--tg-theme-accent-text-color); }
-.actions { display: flex; align-self: stretch; gap: 8px; margin-top: 16px; }
+.actions { display: flex; flex-wrap: wrap; align-self: stretch; gap: 8px; margin-top: 16px; }
+/* Side by side where the labels fit on one line, under each other where they do not. */
+:root .actions > button { flex: 1 0 auto; width: auto; white-space: nowrap; }
 
 /* ---- rows */
 .rows { margin: 0; padding: 0; list-style: none; }
@@ -141,17 +143,35 @@ body.material :has(+ main.under-bar) { background: var(--tg-theme-secondary-bg-c
 .poster-score .score b { min-width: 21px; font-size: 15px; line-height: 20px; }
 .poster-title { display: block; margin-top: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
+/* The name of the screen on the left, what can be done on the right. */
+.feed-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px calc(var(--page-padding) + 4px); }
+.icon-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--tg-theme-text-color); }
+.icon-button svg { width: 26px; height: 26px; }
+.post-note { display: grid; padding: 0 16px 12px; white-space: pre-line; overflow-wrap: anywhere; }
+.post-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 14px; }
+.chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 0; border-radius: 18px; background: var(--tertiary-fill-background); color: var(--tg-theme-text-color); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
+/* Reaches a full finger's height. */
+.chip::after { content: ''; position: absolute; inset: -4px 0; }
+.chip[aria-pressed='true'] { color: var(--tg-theme-accent-text-color); }
+
+/* ---- comments */
+.composer { padding-block: 4px 12px; }
+.comment { display: grid; padding: 6px 16px 10px; }
+.comment-author { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; text-align: start; }
+.comment-text { padding-left: 40px; white-space: pre-line; overflow-wrap: anywhere; }
+.more.comment-delete { margin: -8px 0 -10px 40px; color: var(--tg-theme-subtitle-text-color); }
+
 /* ---- one work */
 .big-cover .cover { width: 128px; height: 190px; border-radius: 12px; font-size: 48px; }
 .big-cover .cover-square { width: 160px; height: 160px; }
 .about { display: grid; gap: 8px; padding: 10px 16px 16px; }
 .about .skeleton-line { margin: 0; }
-.about-text { white-space: pre-line; overflow-wrap: anywhere; }
-.about-short { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
+.clamped { white-space: pre-line; overflow-wrap: anywhere; }
+.clamped-short { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
 .more { justify-self: start; min-height: 44px; margin: -12px 0; padding: 0; border: 0; background: none; font-size: 15px; }
 .more, :root body .accent[variant] { color: var(--tg-theme-accent-text-color); }
 .facts { display: grid; gap: 8px; margin: 0; font-size: 15px; line-height: 20px; }
-.about-text ~ .facts { margin-top: 8px; }
+.clamped ~ .facts { margin-top: 8px; }
 .facts > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .tracks { margin: 0; padding: 4px 16px 8px; list-style: none; font-size: 15px; line-height: 20px; }

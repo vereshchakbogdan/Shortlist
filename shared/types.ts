@@ -34,6 +34,8 @@ export interface MyItem extends Item {
   myNote: string
   /** Only they can see their score and note. */
   myPrivate: boolean
+  /** Saved to watch, hear or read later. */
+  myWant: boolean
 }
 
 /** An item as ranked by some person, who may or may not be the viewer. */
@@ -90,6 +92,8 @@ export interface Profile {
   stats: { ratings: number; lists: number; followers: number }
   tops: Top[]
   lists: ListSummary[]
+  /** Saved for later, newest first; only the beginning. */
+  wants: { total: number; items: MyItem[] }
 }
 
 export interface Me {
@@ -100,9 +104,13 @@ export interface Me {
   searchable: Kind[]
 }
 
+/** Whose events the feed shows. */
+export const FEED_SCOPES = ['all', 'following'] as const
+export type FeedScope = (typeof FEED_SCOPES)[number]
+
 /** Something a person did in the open: scored an item, or changed a public list. */
 export type FeedEvent = { at: number; user: User } & (
-  | { type: 'rating'; item: RankedItem }
+  | { type: 'rating'; item: RankedItem; comments: number }
   | { type: 'list'; list: ListSummary }
 )
 
@@ -123,6 +131,26 @@ export interface ItemRating {
   user: User
   score: number
   note: string
+  comments: number
+}
+
+export interface Comment {
+  id: string
+  at: number
+  user: User
+  text: string
+  /** The viewer wrote it, or it is under their review. */
+  canDelete: boolean
+}
+
+/** One person's rating with the talk under it. */
+export interface Review {
+  at: number
+  user: User
+  item: RankedItem
+  count: number
+  /** Newest first. */
+  comments: Comment[]
 }
 
 /** A work and what people here think of it. Counts only the ratings that everyone can see. */
@@ -130,6 +158,8 @@ export interface ItemPage {
   item: MyItem
   average: number | null
   count: number
+  /** Under the viewer's own rating. */
+  myComments: number
   /** Other people's, those the viewer follows first. */
   ratings: ItemRating[]
 }

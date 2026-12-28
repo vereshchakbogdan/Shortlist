@@ -33,6 +33,15 @@ export function LaurelIcon() {
   )
 }
 
+const Line = ({ d, fill = 'none' }: { d: string; fill?: string }) => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill={fill} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={d} />
+  </svg>
+)
+export const BookmarkIcon = ({ filled }: { filled: boolean }) => <Line fill={filled ? 'currentColor' : 'none'} d="M6.5 4.5h11a1 1 0 0 1 1 1v14.2l-6.5-4.4l-6.5 4.4V5.500a1 1 0 0 1 1-1z" />
+export const CommentIcon = () => <Line d="M12 4.500c-4.700 0-8.500 3.100-8.500 7c0 2.200 1.200 4.100 3.100 5.400l-.6 3.100l3.600-1.700c.8.150 1.600.2 2.400.2c4.700 0 8.500-3.100 8.500-7s-3.800-7-8.500-7z" />
+export const SearchIcon = () => <Line d="M10.500 4a6.500 6.500 0 1 0 0 13a6.500 6.500 0 0 0 0-13zM15.300 15.300L20 20" />
+
 export const PencilIcon = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
     <path d="M3 13l.6-2.9 7.2-7.2a1.3 1.3 0 0 1 1.84 0l.46.46a1.3 1.3 0 0 1 0 1.84L5.9 12.4z" />

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, test } from 'node:test'
-import type { FeedEvent, ItemDetails, ItemPage, ListDetail, Me, MyItem, PopularHit, Profile, RankedItem, SearchHit, UserCard } from '../../shared/types.ts'
+import type { FeedEvent, ItemDetails, ItemPage, ListDetail, Me, MyItem, PopularHit, Profile, RankedItem, Review, SearchHit, UserCard } from '../../shared/types.ts'
 import { createApp } from '../app.ts'
 import { verifyInitData } from '../auth.ts'
 import { createCatalog } from '../catalog.ts'
@@ -435,6 +435,67 @@ describe('catalogue', () => {
     assert.deepEqual([missing.status, missing.headers.get('location')], [302, 'https://covers.openlibrary.org/b/id/7-M.jpg'])
     for (const path of ['/covers/..%2Fshortlist.db', '/covers/abc.jpg', '/covers/1234567890.jpg']) assert.equal((await appWith().request(path)).status, 404)
     assert.deepEqual(readdirSync(dir), ['5.jpg'])
+  })
+
+  test('plans: saved once, seen in the profile, gone after scoring', async () => {
+    const { id } = (await api<MyItem>('anya', 'POST', '/items', manual('Дюна'))).data
+    const other = (await api<MyItem>('anya', 'POST', '/items', manual('Начало'))).data.id
+    for (const item of [id, id, other]) assert.equal((await api('anya', 'PUT', `/wants/${item}`)).status, 204)
+    assert.equal((await api<ItemPage>('anya', 'GET', `/items/${id}`)).data.item.myWant, true)
+    assert.equal((await api<ItemPage>('boris', 'GET', `/items/${id}`)).data.item.myWant, false)
+    const wants = async () => (await api<Profile>('boris', 'GET', `/users/${await idOf('anya')}`)).data.wants
+    assert.equal((await wants()).total, 2)
+    await rate('anya', id, 8)
+    assert.deepEqual((await wants()).items.map((i) => i.title), ['Начало'])
+    await api('anya', 'PUT', `/wants/${id}`)
+    assert.equal((await wants()).total, 1)
+    await api('anya', 'DELETE', `/wants/${other}`)
+    assert.equal((await api<MyItem[]>('boris', 'GET', `/users/${await idOf('anya')}/wants`)).data.length, 0)
+    assert.equal((await api('anya', 'PUT', '/wants/nope')).status, 404)
+  })
+
+  test('comments: under visible reviews only, removed by their author or the owner of the review', async () => {
+    const { id } = (await api<MyItem>('anya', 'POST', '/items', manual('Дюна'))).data
+    await rate('anya', id, 8, 'песок')
+    const path = `/reviews/${await idOf('anya')}/${id}`
+    const say = (who: string, text: string) => api(who, 'POST', `${path}/comments`, { text })
+    const talk = async (who: string) => (await api<Review>(who, 'GET', path)).data
+    for (const [who, text] of [['boris', 'раз'], ['vera', 'два'], ['anya', 'три']]) assert.equal((await say(who, text)).status, 204)
+    assert.equal((await say('boris', '  ')).status, 400)
+    assert.deepEqual((await talk('boris')).comments.map((c) => [c.text, c.canDelete]), [['три', false], ['два', false], ['раз', true]])
+    assert.ok((await talk('anya')).comments.every((c) => c.canDelete))
+    const event = (await api<FeedEvent[]>('gena', 'GET', '/feed')).data[0]
+    assert.equal(event.type === 'rating' && event.comments, 3)
+    assert.equal((await api<ItemPage>('anya', 'GET', `/items/${id}`)).data.myComments, 3)
+    assert.equal((await api<ItemPage>('vera', 'GET', `/items/${id}`)).data.ratings[0].comments, 3)
+
+    const [three, two, one] = (await talk('anya')).comments
+    assert.equal((await api('boris', 'DELETE', `/comments/${two.id}`)).status, 404)
+    assert.equal((await api('boris', 'DELETE', `/comments/${one.id}`)).status, 204)
+    assert.equal((await api('anya', 'DELETE', `/comments/${two.id}`)).status, 204)
+    assert.deepEqual((await talk('vera')).comments.map((c) => c.id), [three.id])
+
+    // Editing keeps the talk, hiding the rating hides it, and removing the rating removes it.
+    await rate('anya', id, 9, 'много песка')
+    assert.equal((await talk('vera')).count, 1)
+    await api('anya', 'PUT', `/ratings/${id}`, { score: 9, note: '', isPrivate: true })
+    assert.equal((await api('vera', 'GET', path)).status, 404)
+    assert.equal((await say('vera', 'ау')).status, 404)
+    await api('anya', 'DELETE', `/ratings/${id}`)
+    await rate('anya', id, 9)
+    assert.equal((await talk('vera')).count, 0)
+  })
+
+  test('the feed can be limited to people one follows', async () => {
+    const { id } = (await api<MyItem>('anya', 'POST', '/items', manual('Дюна'))).data
+    for (const who of ['anya', 'boris', 'vera']) await rate(who, id, 7)
+    const list = await newList('vera')
+    await api('vera', 'POST', `/lists/${list}/items`, { id })
+    const feed = async () => (await api<FeedEvent[]>('anya', 'GET', '/feed?scope=following')).data.map((e) => `${e.user.name} ${e.type}`).sort()
+    assert.deepEqual(await feed(), [])
+    await api('anya', 'PUT', `/users/${await idOf('vera')}/follow`)
+    assert.deepEqual(await feed(), ['Vera list', 'Vera rating'])
+    assert.equal((await api('anya', 'GET', '/feed?scope=nope')).status, 400)
   })
 
   test('a page tells about the work and hides private ratings', async () => {

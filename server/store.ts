@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import type {
-  FeedEvent, Item, ItemDetails, ItemPage, ItemRating, Kind, ListDetail, ListSummary, MyItem, Profile, RankedItem, Sort, Top, User, UserCard, Visibility,
+  Comment, FeedEvent, FeedScope, Item, ItemDetails, ItemPage, ItemRating, Kind, ListDetail, ListSummary, MyItem, Profile, RankedItem, Review, Sort, Top, User, UserCard, Visibility,
 } from '../shared/types.ts'
 import { KINDS } from '../shared/types.ts'
 import type { TgUser } from './auth.ts'
@@ -44,6 +44,25 @@ CREATE TABLE IF NOT EXISTS ratings (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS ratings_by_time ON ratings(updated_at);
 CREATE INDEX IF NOT EXISTS ratings_by_item ON ratings(item_id);
+
+CREATE TABLE IF NOT EXISTS comments (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (owner_id, item_id) REFERENCES ratings(user_id, item_id) ON DELETE CASCADE
+) STRICT;
+CREATE INDEX IF NOT EXISTS comments_by_rating ON comments(owner_id, item_id, created_at);
+CREATE INDEX IF NOT EXISTS comments_by_user ON comments(user_id);
+
+CREATE TABLE IF NOT EXISTS wants (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL REFERENCES items(id),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, item_id)
+) STRICT;
 
 CREATE TABLE IF NOT EXISTS lists (
   id TEXT PRIMARY KEY,
@@ -94,8 +113,12 @@ const ITEM_COLS = 'i.id, i.kind, i.title, i.subtitle, i.cover'
 const LIST_COLS = `l.id, l.title, l.kind, l.visibility, l.sort,
   (SELECT COUNT(*) FROM list_items li WHERE li.list_id = l.id) AS count`
 
-/** The viewer's own rating of an item. Expects alias m (their ratings). */
-const MY_COLS = "m.score AS myScore, COALESCE(m.note, '') AS myNote, COALESCE(m.private, 0) AS myPrivate"
+/** What the viewer thinks of an item. Expects aliases i and m (their ratings), and :viewer. */
+const MY_COLS = `m.score AS myScore, COALESCE(m.note, '') AS myNote, COALESCE(m.private, 0) AS myPrivate,
+  EXISTS (SELECT 1 FROM wants w WHERE w.item_id = i.id AND w.user_id = :viewer) AS myWant`
+
+/** Expects alias r (ratings). */
+const COMMENT_COUNT = '(SELECT COUNT(*) FROM comments c WHERE c.owner_id = r.user_id AND c.item_id = r.item_id) AS comments'
 
 /**
  * A rating is public unless its owner made it private or keeps the item only in private lists:
@@ -111,7 +134,7 @@ const RATING_PUBLIC = `r.private = 0 AND (
 const RATING_VISIBLE = `(r.user_id = :viewer OR (${RATING_PUBLIC}))`
 
 /** SQLite has no booleans. */
-const withFlags = <T extends MyItem>(row: T): T => ({ ...row, myPrivate: !!row.myPrivate })
+const withFlags = <T extends MyItem>(row: T): T => ({ ...row, myPrivate: !!row.myPrivate, myWant: !!row.myWant })
 
 export function createStore(path: string) {
   const db = new DatabaseSync(path)
@@ -182,12 +205,23 @@ export function createStore(path: string) {
     ).map(withFlags)
   }
 
-  const myItem = (userId: string, itemId: string) =>
+  const myItem = (viewer: string, itemId: string) =>
     withFlags(get<MyItem>(
       `SELECT ${ITEM_COLS}, ${MY_COLS}
-       FROM items i LEFT JOIN ratings m ON m.item_id = i.id AND m.user_id = :userId WHERE i.id = :itemId`,
-      { userId, itemId },
+       FROM items i LEFT JOIN ratings m ON m.item_id = i.id AND m.user_id = :viewer WHERE i.id = :itemId`,
+      { viewer, itemId },
     )!)
+
+  /** What a person saved for later. */
+  const wants = (owner: string, viewer: string, limit: number) =>
+    all<MyItem>(
+      `SELECT ${ITEM_COLS}, ${MY_COLS}
+       FROM wants s
+       JOIN items i ON i.id = s.item_id
+       LEFT JOIN ratings m ON m.item_id = i.id AND m.user_id = :viewer
+       WHERE s.user_id = :owner ORDER BY s.created_at DESC LIMIT :limit`,
+      { owner, viewer, limit },
+    ).map(withFlags)
 
   return {
     close: () => db.close(),
@@ -228,27 +262,31 @@ export function createStore(path: string) {
     },
 
     /** What everyone did lately, newest first. Private things stay out even for their owner, so the feed shows what others see. */
-    feed(viewer: string, limit: number): FeedEvent[] {
-      const ratings = all<RankedItem & { at: number; userId: string }>(
-        `SELECT r.updated_at AS at, r.user_id AS userId, ${ITEM_COLS}, r.score, r.note, ${MY_COLS}
+    feed(viewer: string, limit: number, scope: FeedScope = 'all'): FeedEvent[] {
+      const followed = (author: string) =>
+        scope === 'all' ? '1' : `${author} IN (SELECT followee_id FROM follows WHERE follower_id = :viewer)`
+      const ratings = all<RankedItem & { at: number; userId: string; comments: number }>(
+        `SELECT r.updated_at AS at, r.user_id AS userId, ${ITEM_COLS}, r.score, r.note, ${MY_COLS}, ${COMMENT_COUNT}
          FROM ratings r
          JOIN items i ON i.id = r.item_id
          LEFT JOIN ratings m ON m.item_id = i.id AND m.user_id = :viewer
-         WHERE ${RATING_PUBLIC}
+         WHERE ${RATING_PUBLIC} AND ${followed('r.user_id')}
          ORDER BY r.updated_at DESC LIMIT :limit`,
         { viewer, limit },
       )
       const lists = all<Omit<ListSummary, 'covers'> & { sort: Sort; at: number; userId: string }>(
         `SELECT l.updated_at AS at, l.user_id AS userId, ${LIST_COLS}
          FROM lists l
-         WHERE l.visibility = 'public'
+         WHERE l.visibility = 'public' AND ${followed('l.user_id')}
            AND EXISTS (SELECT 1 FROM list_items li WHERE li.list_id = l.id)
          ORDER BY l.updated_at DESC LIMIT :limit`,
-        { limit },
+        scope === 'all' ? { limit } : { viewer, limit },
       )
       const users = new Map([...ratings, ...lists].map(({ userId }) => [userId, getUser(userId)!]))
       return [
-        ...ratings.map(({ at, userId, ...item }) => ({ type: 'rating' as const, at, user: users.get(userId)!, item: withFlags(item) })),
+        ...ratings.map(({ at, userId, comments, ...item }) => ({
+          type: 'rating' as const, at, user: users.get(userId)!, item: withFlags(item), comments,
+        })),
         ...lists.map(({ at, userId, sort, ...l }) => ({
           type: 'list' as const, at, user: users.get(userId)!,
           list: { ...l, covers: rankedListItems(l.id, sort, userId, viewer, 3) },
@@ -285,6 +323,10 @@ export function createStore(path: string) {
         stats: { ratings: totals.reduce((n, t) => n + t.total, 0), lists: lists.length, followers },
         tops,
         lists,
+        wants: {
+          total: get<{ n: number }>('SELECT COUNT(*) AS n FROM wants WHERE user_id = :owner', { owner })!.n,
+          items: wants(owner, viewer, 10),
+        },
       }
     },
 
@@ -309,7 +351,7 @@ export function createStore(path: string) {
         { itemId },
       )!
       const ratings = all<Omit<ItemRating, 'user'> & { userId: string }>(
-        `SELECT r.updated_at AS at, r.user_id AS userId, r.score, r.note
+        `SELECT r.updated_at AS at, r.user_id AS userId, r.score, r.note, ${COMMENT_COUNT}
          FROM ratings r
          LEFT JOIN follows f ON f.followee_id = r.user_id AND f.follower_id = :viewer
          WHERE r.item_id = :itemId AND r.user_id <> :viewer AND ${RATING_PUBLIC}
@@ -320,9 +362,57 @@ export function createStore(path: string) {
         item: myItem(viewer, itemId),
         average,
         count,
+        myComments: get<{ n: number }>(
+          'SELECT COUNT(*) AS n FROM comments WHERE owner_id = :viewer AND item_id = :itemId', { viewer, itemId })!.n,
         ratings: ratings.map(({ userId, ...r }) => ({ ...r, user: getUser(userId)! })),
       }
     },
+
+    wants,
+
+    /** Nobody plans what they have already scored. */
+    want: (userId: string, itemId: string) =>
+      run(
+        `INSERT OR IGNORE INTO wants SELECT :userId, :itemId, :now
+         WHERE NOT EXISTS (SELECT 1 FROM ratings WHERE user_id = :userId AND item_id = :itemId)`,
+        { userId, itemId, now: Date.now() },
+      ),
+
+    unwant: (userId: string, itemId: string) =>
+      run('DELETE FROM wants WHERE user_id = :userId AND item_id = :itemId', { userId, itemId }),
+
+    /** A rating the viewer may see, with its comments; null if there is none. */
+    review(owner: string, itemId: string, viewer: string, limit: number): Review | null {
+      const row = get<RankedItem & { at: number; comments: number }>(
+        `SELECT r.updated_at AS at, ${ITEM_COLS}, r.score, r.note, ${MY_COLS}, ${COMMENT_COUNT}
+         FROM ratings r
+         JOIN items i ON i.id = r.item_id
+         LEFT JOIN ratings m ON m.item_id = i.id AND m.user_id = :viewer
+         WHERE r.user_id = :owner AND r.item_id = :itemId AND ${RATING_VISIBLE}`,
+        { owner, itemId, viewer },
+      )
+      if (!row) return null
+      const { at, comments: count, ...item } = row
+      const comments = all<Omit<Comment, 'user' | 'canDelete'> & { userId: string }>(
+        `SELECT id, created_at AS at, user_id AS userId, text FROM comments
+         WHERE owner_id = :owner AND item_id = :itemId ORDER BY created_at DESC, rowid DESC LIMIT :limit`,
+        { owner, itemId, limit },
+      )
+      return {
+        at,
+        user: getUser(owner)!,
+        item: withFlags(item),
+        count,
+        comments: comments.map(({ userId, ...c }) => ({ ...c, user: getUser(userId)!, canDelete: viewer === userId || viewer === owner })),
+      }
+    },
+
+    comment: (owner: string, itemId: string, userId: string, text: string) =>
+      run('INSERT INTO comments VALUES (:id, :owner, :itemId, :userId, :text, :now)', { id: newId(), owner, itemId, userId, text, now: Date.now() }),
+
+    /** Its author and the owner of the review can do it. */
+    uncomment: (id: string, userId: string) =>
+      run('DELETE FROM comments WHERE id = :id AND (user_id = :userId OR owner_id = :userId)', { id, userId }) > 0,
 
     refOf: (itemId: string) => get<{ ref: string }>('SELECT ref FROM items WHERE id = :itemId', { itemId })?.ref,
 
@@ -347,13 +437,16 @@ export function createStore(path: string) {
     getItem: (id: string) => get<Item>(`SELECT ${ITEM_COLS} FROM items i WHERE i.id = :id`, { id }),
 
     rate: (userId: string, itemId: string, score: number, note: string, isPrivate = false) =>
-      run(
-        `INSERT INTO ratings (user_id, item_id, score, note, updated_at, private)
-         VALUES (:userId, :itemId, :score, :note, :now, :isPrivate)
-         ON CONFLICT DO UPDATE SET score = excluded.score, note = excluded.note,
-           updated_at = excluded.updated_at, private = excluded.private`,
-        { userId, itemId, score, note, now: Date.now(), isPrivate: Number(isPrivate) },
-      ),
+      tx(() => {
+        run(
+          `INSERT INTO ratings (user_id, item_id, score, note, updated_at, private)
+           VALUES (:userId, :itemId, :score, :note, :now, :isPrivate)
+           ON CONFLICT DO UPDATE SET score = excluded.score, note = excluded.note,
+             updated_at = excluded.updated_at, private = excluded.private`,
+          { userId, itemId, score, note, now: Date.now(), isPrivate: Number(isPrivate) },
+        )
+        run('DELETE FROM wants WHERE user_id = :userId AND item_id = :itemId', { userId, itemId })
+      }),
 
     unrate: (userId: string, itemId: string) =>
       run('DELETE FROM ratings WHERE user_id = :userId AND item_id = :itemId', { userId, itemId }),

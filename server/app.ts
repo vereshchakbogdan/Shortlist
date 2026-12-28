@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { KINDS, SORTS, VISIBILITIES, type Me, type PopularHit } from '../shared/types.ts'
+import { FEED_SCOPES, KINDS, SORTS, VISIBILITIES, type Me, type PopularHit } from '../shared/types.ts'
 import { devUser, verifyInitData } from './auth.ts'
 import { MAX_HITS, type Catalog } from './catalog.ts'
 import { openLibraryCover, type Covers } from './covers.ts'
@@ -41,6 +41,7 @@ const refSchema = z.union([
 ])
 const ratingSchema = z.object({ score: z.number().int().min(1).max(10), note: text(500), isPrivate: z.boolean().default(false) })
 const orderSchema = z.object({ itemIds: z.array(z.string()).max(MAX_LIST_ITEMS) })
+const commentSchema = z.object({ text: text(500).min(1) })
 const bioSchema = z.object({ bio: text(160) })
 
 async function body<T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T>> {
@@ -71,6 +72,7 @@ export function createApp({ store, catalog, covers, botToken, devAuth, appLink }
   const app = new Hono<Env>()
   const allowSearch = rateLimiter(60)
   const allowDetails = rateLimiter(60)
+  const allowComments = rateLimiter(10)
 
   const authenticate = (header: string | undefined) => {
     const [scheme, value] = [header?.slice(0, 4), header?.slice(4) ?? '']
@@ -119,7 +121,11 @@ export function createApp({ store, catalog, covers, botToken, devAuth, appLink }
     return c.body(null, 204)
   })
 
-  app.get('/api/feed', (c) => c.json(store.feed(c.var.userId, limitOf(c, 500))))
+  app.get('/api/feed', (c) => {
+    const scope = z.enum(FEED_SCOPES).safeParse(c.req.query('scope') ?? 'all')
+    if (!scope.success) return fail(400, 'Нет такой ленты')
+    return c.json(store.feed(c.var.userId, limitOf(c, 500), scope.data))
+  })
 
   app.get('/api/users', (c) => c.json(store.people(c.var.userId, (c.req.query('q') ?? '').slice(0, 64))))
 
@@ -131,6 +137,8 @@ export function createApp({ store, catalog, covers, botToken, devAuth, appLink }
     if (!kind.success) return fail(404, 'Нет такого раздела')
     return c.json(store.topItems(c.req.param('id'), c.var.userId, kind.data, limitOf(c, 1000)))
   })
+
+  app.get('/api/users/:id/wants', (c) => c.json(store.wants(c.req.param('id'), c.var.userId, limitOf(c, 1000))))
 
   app.put('/api/users/:id/follow', (c) => {
     const id = c.req.param('id')
@@ -212,6 +220,36 @@ export function createApp({ store, catalog, covers, botToken, devAuth, appLink }
 
   app.delete('/api/ratings/:itemId', (c) => {
     store.unrate(c.var.userId, c.req.param('itemId'))
+    return c.body(null, 204)
+  })
+
+  app.put('/api/wants/:itemId', (c) => {
+    if (!store.getItem(c.req.param('itemId'))) return fail(404, 'Запись не найдена')
+    store.want(c.var.userId, c.req.param('itemId'))
+    return c.body(null, 204)
+  })
+
+  app.delete('/api/wants/:itemId', (c) => {
+    store.unwant(c.var.userId, c.req.param('itemId'))
+    return c.body(null, 204)
+  })
+
+  // ---- reviews & comments
+
+  app.get('/api/reviews/:owner/:itemId', (c) =>
+    c.json(store.review(c.req.param('owner'), c.req.param('itemId'), c.var.userId, limitOf(c, 1000)) ?? fail(404, 'Отзыв удалён или скрыт автором')))
+
+  app.post('/api/reviews/:owner/:itemId/comments', async (c) => {
+    const { owner, itemId } = c.req.param()
+    const { text } = await body(c, commentSchema)
+    if (!store.review(owner, itemId, c.var.userId, 1)) return fail(404, 'Отзыв удалён или скрыт автором')
+    if (!allowComments(c.var.userId)) return fail(429, 'Слишком много комментариев. Подождите минуту')
+    store.comment(owner, itemId, c.var.userId, text)
+    return c.body(null, 204)
+  })
+
+  app.delete('/api/comments/:id', (c) => {
+    if (!store.uncomment(c.req.param('id'), c.var.userId)) return fail(404, 'Комментарий не найден')
     return c.body(null, 204)
   })
 

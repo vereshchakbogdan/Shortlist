@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Item, User } from '../../shared/types.ts'
 import {
-  Cell, ImageAvatar, InitialsAvatar, RegularButton, SectionList, Skeleton, SkeletonBlock, StartView, useSnackbar, WarningIcon,
+  Cell, ImageAvatar, InitialsAvatar, RegularButton, SectionList, Skeleton, SkeletonBlock, StartView, Text, useSnackbar, WarningIcon,
 } from './kit'
 import { LaurelIcon } from './icons.tsx'
 import { haptic } from './telegram.ts'
@@ -56,6 +56,29 @@ export function Score({ value }: { value: number | null }) {
       <b>{value}</b>
       <LaurelIcon />
     </span>
+  )
+}
+
+/** Long text cut to five lines, with a button for the rest. */
+export function Clamped({ text }: { text: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [long, setLong] = useState(false)
+  const [open, setOpen] = useState(false)
+  useLayoutEffect(() => {
+    // Unfolded, it always fits.
+    if (!open) setLong(ref.current!.scrollHeight > ref.current!.clientHeight + 1)
+  }, [text, open])
+  return (
+    <>
+      <div ref={ref} className={open ? 'clamped' : 'clamped clamped-short'}>
+        <Text as="span" variant="body" weight="regular">{text}</Text>
+      </div>
+      {long && (
+        <button type="button" className="more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Свернуть' : 'Читать дальше'}
+        </button>
+      )}
+    </>
   )
 }
 
