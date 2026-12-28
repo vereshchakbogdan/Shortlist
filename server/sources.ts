@@ -1,4 +1,5 @@
 import type { Kind, SearchKind } from '../shared/types.ts'
+import { openLibraryCover } from './covers.ts'
 
 /** A work from an external catalogue, before it is stored. `ref` is unique across sources. */
 export interface CatalogItem {
@@ -187,7 +188,7 @@ async function openLibrary(q: string): Promise<CatalogItem[]> {
     kind: 'book',
     title: r.title,
     subtitle: join(r.author_name?.[0], r.first_publish_year),
-    cover: r.cover_i ? `https://covers.openlibrary.org/b/id/${r.cover_i}-M.jpg` : null,
+    cover: r.cover_i ? openLibraryCover(r.cover_i) : null,
   }))
 }
 
@@ -214,7 +215,7 @@ async function openLibraryPopular(): Promise<CatalogItem[]> {
       kind: 'book',
       title: russian?.title ?? r.title,
       subtitle: join(r.author_name?.[0], r.first_publish_year),
-      cover: cover ? `https://covers.openlibrary.org/b/id/${cover}-M.jpg` : null,
+      cover: cover ? openLibraryCover(cover) : null,
     })
   }
   return [...russianFirst, ...rest]

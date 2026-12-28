@@ -5,11 +5,13 @@ import { z } from 'zod'
 import { KINDS, SORTS, VISIBILITIES, type Me, type PopularHit } from '../shared/types.ts'
 import { devUser, verifyInitData } from './auth.ts'
 import type { Catalog } from './catalog.ts'
+import { openLibraryCover, type Covers } from './covers.ts'
 import { MAX_LISTS, MAX_LIST_ITEMS, type Store } from './store.ts'
 
 export interface AppOptions {
   store: Store
   catalog: Catalog
+  covers?: Covers
   botToken?: string
   devAuth?: boolean
   appLink: () => string | null
@@ -65,7 +67,7 @@ function rateLimiter(limit: number) {
 /** The `limit` of a growing list: 50 at first, `max` at most. */
 const limitOf = (c: Context<Env>, max: number) => Math.min(max, Math.max(1, Math.trunc(Number(c.req.query('limit'))) || 50))
 
-export function createApp({ store, catalog, botToken, devAuth, appLink }: AppOptions) {
+export function createApp({ store, catalog, covers, botToken, devAuth, appLink }: AppOptions) {
   const app = new Hono<Env>()
   const allowSearch = rateLimiter(60)
 
@@ -83,6 +85,16 @@ export function createApp({ store, catalog, botToken, devAuth, appLink }: AppOpt
   })
 
   app.get('/api/health', (c) => c.json({ ok: true }))
+
+  // Pictures are requested without the Telegram signature, so this lives outside /api.
+  app.get('/covers/:file{[0-9]+\\.jpg}', async (c) => {
+    const id = c.req.param('file').slice(0, -4)
+    if (id.length > 9) return c.notFound()
+    const image = await covers?.get(id)
+    // The phone may still get through where the server did not.
+    if (!image) return c.redirect(openLibraryCover(id))
+    return c.body(new Uint8Array(image), 200, { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' })
+  })
 
   app.use('/api/*', bodyLimit({ maxSize: 64 * 1024 }))
   app.use('/api/*', async (c, next) => {

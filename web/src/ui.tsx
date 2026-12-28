@@ -6,13 +6,28 @@ import {
 import { LaurelIcon } from './icons.tsx'
 import { haptic } from './telegram.ts'
 
+/** These are slow to serve, so our server keeps copies. */
+const OPEN_LIBRARY = /^https:\/\/covers\.openlibrary\.org\/b\/id\/(\d+)-M(?=\.jpg$)/
+
 export function Cover({ item }: { item: Pick<Item, 'kind' | 'title' | 'cover'> }) {
   const [broken, setBroken] = useState<string | null>(null)
+  const [shown, setShown] = useState<string | null>(null)
   const square = item.kind === 'music' || item.kind === 'game' || item.kind === 'other'
+  const cover = item.cover !== broken && item.cover
+  const waiting = cover && cover !== shown
   return (
-    <span className={square ? 'cover cover-square' : 'cover'} aria-hidden="true">
-      {item.cover && broken !== item.cover ? (
-        <img src={item.cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(item.cover)} />
+    <span className={`cover${square ? ' cover-square' : ''}${waiting ? ' skeleton' : ''}`} aria-hidden="true">
+      {cover ? (
+        <img
+          // A picture from the browser's cache can be ready before the load event has a listener.
+          ref={(img) => void (img?.complete && img.naturalWidth && setShown(cover))}
+          src={cover.replace(OPEN_LIBRARY, '/covers/$1')}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onLoad={() => setShown(cover)}
+          onError={() => setBroken(cover)}
+        />
       ) : (
         [...item.title][0]?.toUpperCase()
       )}

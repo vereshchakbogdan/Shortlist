@@ -1,12 +1,22 @@
 import { createHmac } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { KINDS, type SearchHit, type SearchKind } from '../shared/types.ts'
 import { safeEqual } from './auth.ts'
 import { createSources, POPULAR, type CatalogItem } from './sources.ts'
 
 export type { CatalogItem }
 
-export function createCatalog(opts: { tmdbKey?: string; secret: string }) {
-  const { secret } = opts
+interface CatalogOptions {
+  tmdbKey?: string
+  secret: string
+  /** Where popular works outlive a restart. */
+  popularFile?: string
+  /** Called with every new set of popular works. */
+  onPopular?: (items: CatalogItem[]) => void
+}
+
+export function createCatalog(opts: CatalogOptions) {
+  const { secret, popularFile, onPopular } = opts
   const sources = createSources(opts.tmdbKey)
 
   const cache = new Map<string, { at: number; hits: SearchHit[] }>()
@@ -28,6 +38,19 @@ export function createCatalog(opts: { tmdbKey?: string; secret: string }) {
   const POPULAR_MS = 12 * 60 * 60 * 1000
   const RETRY_MS = 60 * 1000
   const popular = new Map<SearchKind, { items: CatalogItem[]; staleAt: number; loading?: Promise<void> }>()
+  if (popularFile) {
+    try {
+      const saved = JSON.parse(readFileSync(popularFile, 'utf8')) as Record<SearchKind, { items: CatalogItem[]; staleAt: number }>
+      for (const [kind, entry] of Object.entries(saved)) popular.set(kind as SearchKind, entry)
+    } catch {
+      // The first start, or a damaged file: everything is fetched again.
+    }
+  }
+  const savePopular = () => {
+    if (!popularFile) return
+    const entries = [...popular].map(([kind, { items, staleAt }]) => [kind, { items, staleAt }])
+    writeFileSync(popularFile, JSON.stringify(Object.fromEntries(entries)))
+  }
 
   /** Popular works of a kind. Old ones are served while new ones load, and kept if that fails. */
   async function loadPopular(kind: SearchKind): Promise<CatalogItem[]> {
@@ -39,16 +62,17 @@ export function createCatalog(opts: { tmdbKey?: string; secret: string }) {
     if (Date.now() >= current.staleAt && !current.loading) {
       current.loading = source
         .popular()
-        .then(
-          (items) => {
-            current.items = items.filter((i) => i.title).slice(0, POPULAR)
-            current.staleAt = Date.now() + POPULAR_MS
-          },
-          (e) => {
-            console.error(`popular ${kind} failed:`, e)
-            current.staleAt = Date.now() + RETRY_MS
-          },
-        )
+        .then((items) => {
+          if (!items.length) throw new Error('nothing came back')
+          current.items = items.filter((i) => i.title).slice(0, POPULAR)
+          current.staleAt = Date.now() + POPULAR_MS
+          savePopular()
+          onPopular?.(current.items)
+        })
+        .catch((e) => {
+          console.error(`popular ${kind} failed:`, e)
+          current.staleAt = Date.now() + RETRY_MS
+        })
         .finally(() => (current.loading = undefined))
     }
     if (!current.items.length) await current.loading

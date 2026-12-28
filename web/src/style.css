@@ -135,6 +135,17 @@ body:has(.tabs) { --bottom-clearance: calc(92px + env(safe-area-inset-bottom)); 
 .poster-score .score b { min-width: 21px; font-size: 15px; line-height: 20px; }
 .poster-title { display: block; margin-top: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
+/* ---- something that is still loading */
+.skeleton { position: relative; display: block; overflow: hidden; background: var(--tertiary-fill-background); }
+.skeleton::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.6), transparent); translate: -100%; animation: shimmer 1.4s ease-in-out infinite; }
+[data-color-scheme='dark'] .skeleton::before { background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.1), transparent); }
+.skeleton-line { height: 12px; margin-top: 8px; border-radius: 6px; }
+.skeleton-line:last-child { width: 60%; margin-top: 6px; }
+.cover img { opacity: 1; transition: opacity 200ms ease-out; }
+.cover.skeleton img { opacity: 0; }
+@keyframes shimmer { to { translate: 100%; } }
+@media (prefers-reduced-motion: reduce) { .skeleton::before { animation: none; } }
+
 /* ---- popular works */
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; padding: 4px 16px 16px; }
 body.apple .tiles { padding-top: 16px; }

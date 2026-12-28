@@ -6,6 +6,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { createApp } from './app.ts'
 import { startBot } from './bot.ts'
 import { createCatalog } from './catalog.ts'
+import { createCovers } from './covers.ts'
 import { createStore } from './store.ts'
 
 if (existsSync('.env')) process.loadEnvFile('.env')
@@ -28,7 +29,13 @@ mkdirSync(dataDir, { recursive: true })
 const store = createStore(join(dataDir, 'shortlist.db'))
 // Derived from the bot token so that it survives restarts without another setting to manage.
 const secret = BOT_TOKEN ? createHash('sha256').update(`catalog:${BOT_TOKEN}`).digest('hex') : randomBytes(32).toString('hex')
-const catalog = createCatalog({ tmdbKey: TMDB_KEY, secret })
+const covers = createCovers(join(dataDir, 'covers'))
+const catalog = createCatalog({
+  tmdbKey: TMDB_KEY,
+  secret,
+  popularFile: join(dataDir, 'popular.json'),
+  onPopular: (items) => void covers.prefetch(items.map((i) => i.cover)),
+})
 catalog.warm()
 const bot = BOT_TOKEN ? startBot(BOT_TOKEN, publicUrl) : null
 
@@ -37,7 +44,7 @@ const appLink = () => {
   return username ? `https://t.me/${username}${APP_NAME ? `/${APP_NAME}` : ''}` : null
 }
 
-const app = createApp({ store, catalog, botToken: BOT_TOKEN, devAuth, appLink })
+const app = createApp({ store, catalog, covers, botToken: BOT_TOKEN, devAuth, appLink })
 app.use('/assets/*', async (c, next) => {
   await next()
   if (c.res.ok) c.res.headers.set('cache-control', 'public, max-age=31536000, immutable')

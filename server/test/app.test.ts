@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -9,6 +9,7 @@ import type { FeedEvent, ListDetail, Me, MyItem, PopularHit, Profile, RankedItem
 import { createApp } from '../app.ts'
 import { verifyInitData } from '../auth.ts'
 import { createCatalog } from '../catalog.ts'
+import { createCovers } from '../covers.ts'
 import { createStore, type Store } from '../store.ts'
 
 const TOKEN = '123:test'
@@ -399,6 +400,41 @@ describe('catalogue', () => {
     assert.deepEqual((await popular('book')).map((p) => [p.title, p.cover]), [['Оно', 'https://covers.openlibrary.org/b/id/5-M.jpg'], ['Dune', null]])
     reply({})
     assert.deepEqual((await popular('movie')), [])
+  })
+
+  test('popular works outlive a restart and announce their covers once', async (t) => {
+    t.mock.method(console, 'error', () => {})
+    const dir = mkdtempSync(join(tmpdir(), 'shortlist-'))
+    t.after(() => rmSync(dir, { recursive: true }))
+    const announced: (string | null)[] = []
+    const start = () =>
+      createCatalog({ secret: 's', popularFile: join(dir, 'popular.json'), onPopular: (items) => void announced.push(...items.map((i) => i.cover)) })
+    reply({ 'openlibrary.org': { docs: [{ key: '/works/1', title: 'Dune', cover_i: 5 }] } })
+    await start().popular('book')
+    reply({})
+    assert.deepEqual((await start().popular('book')).map((p) => p.hit.title), ['Dune'])
+    assert.deepEqual(announced, ['https://covers.openlibrary.org/b/id/5-M.jpg'])
+  })
+
+  test('book covers are fetched once and kept on disk; failures send the phone to the source', async (t) => {
+    t.mock.method(console, 'error', () => {})
+    const dir = mkdtempSync(join(tmpdir(), 'shortlist-'))
+    t.after(() => rmSync(dir, { recursive: true }))
+    let requests = 0
+    globalThis.fetch = (async (url: string) => {
+      requests++
+      return String(url).includes('/5-M.jpg') ? new Response(new Uint8Array([0xff, 0xd8, 1, 2])) : new Response('<html>sorry</html>')
+    }) as typeof fetch
+    const appWith = () => createApp({ store, catalog: createCatalog({ secret: 's' }), covers: createCovers(dir), devAuth: true, appLink: () => null })
+    const covers = createCovers(dir)
+    await covers.prefetch(['https://covers.openlibrary.org/b/id/5-M.jpg', 'https://elsewhere/6-M.jpg', null])
+    assert.equal(requests, 1)
+    const res = await appWith().request('/covers/5.jpg')
+    assert.deepEqual([res.status, res.headers.get('content-type'), (await res.arrayBuffer()).byteLength, requests], [200, 'image/jpeg', 4, 1])
+    const missing = await appWith().request('/covers/7.jpg')
+    assert.deepEqual([missing.status, missing.headers.get('location')], [302, 'https://covers.openlibrary.org/b/id/7-M.jpg'])
+    for (const path of ['/covers/..%2Fshortlist.db', '/covers/abc.jpg', '/covers/1234567890.jpg']) assert.equal((await appWith().request(path)).status, 404)
+    assert.deepEqual(readdirSync(dir), ['5.jpg'])
   })
 
   test('games are no longer searched, but those already scored stay in the top', async () => {

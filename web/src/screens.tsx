@@ -411,7 +411,13 @@ function PopularGrid({ category, disabled, onChoose }: { category: SearchKind; d
                   </Text>
                 </button>
               ))
-            : Array.from({ length: 9 }, (_, i) => <span key={i} className={category === 'music' ? 'cover cover-square' : 'cover'} />)}
+            : Array.from({ length: 9 }, (_, i) => (
+                <span key={i}>
+                  <span className={`cover skeleton${category === 'music' ? ' cover-square' : ''}`} />
+                  <span className="skeleton skeleton-line" />
+                  <span className="skeleton skeleton-line" />
+                </span>
+              ))}
         </div>
       </SectionList.Item>
     </SectionList>
