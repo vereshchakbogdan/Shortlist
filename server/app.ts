@@ -70,6 +70,7 @@ const limitOf = (c: Context<Env>, max: number) => Math.min(max, Math.max(1, Math
 export function createApp({ store, catalog, covers, botToken, devAuth, appLink }: AppOptions) {
   const app = new Hono<Env>()
   const allowSearch = rateLimiter(60)
+  const allowDetails = rateLimiter(60)
 
   const authenticate = (header: string | undefined) => {
     const [scheme, value] = [header?.slice(0, 4), header?.slice(4) ?? '']
@@ -182,6 +183,24 @@ export function createApp({ store, catalog, covers, botToken, devAuth, appLink }
   app.post('/api/items', async (c) => {
     const item = resolveItem(c.var.userId, await body(c, refSchema))
     return c.json(store.myItem(c.var.userId, item.id))
+  })
+
+  app.get('/api/items/:id', (c) => {
+    const id = c.req.param('id')
+    if (!store.getItem(id)) return fail(404, 'Запись не найдена')
+    return c.json(store.itemPage(id, c.var.userId, limitOf(c, 1000)))
+  })
+
+  // Apart from the page itself, because the catalogue can take seconds.
+  app.get('/api/items/:id/details', async (c) => {
+    const ref = store.refOf(c.req.param('id')) ?? fail(404, 'Запись не найдена')
+    if (!allowDetails(c.var.userId)) return fail(429, 'Слишком много запросов. Подождите минуту')
+    try {
+      return c.json(await catalog.details(ref))
+    } catch (e) {
+      console.error(`details of ${ref} failed:`, e)
+      return fail(502, 'Каталог не отвечает. Попробуйте позже')
+    }
   })
 
   app.put('/api/ratings/:itemId', async (c) => {

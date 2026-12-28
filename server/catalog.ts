@@ -1,7 +1,8 @@
 import { createHmac } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { KINDS, type SearchHit, type SearchKind } from '../shared/types.ts'
+import { KINDS, type ItemDetails, type SearchHit, type SearchKind } from '../shared/types.ts'
 import { safeEqual } from './auth.ts'
+import { fetchDetails } from './details.ts'
 import { createSources, POPULAR, type CatalogItem } from './sources.ts'
 
 export type { CatalogItem }
@@ -13,6 +14,8 @@ interface CatalogOptions {
   popularFile?: string
   /** Called with every new set of popular works. */
   onPopular?: (items: CatalogItem[]) => void
+  /** Where details are kept between visits. */
+  details?: { load: (ref: string) => { at: number; details: ItemDetails } | null; save: (ref: string, details: ItemDetails) => void }
 }
 
 export function createCatalog(opts: CatalogOptions) {
@@ -79,7 +82,31 @@ export function createCatalog(opts: CatalogOptions) {
     return current.items
   }
 
+  const DETAILS_MS = 30 * 24 * 60 * 60 * 1000
+  const loadingDetails = new Map<string, Promise<ItemDetails>>()
+
+  /** Old details are better than none when the catalogue does not answer. */
+  async function loadDetails(ref: string): Promise<ItemDetails> {
+    const kept = opts.details?.load(ref)
+    if (kept && Date.now() - kept.at < DETAILS_MS) return kept.details
+    try {
+      const details = await fetchDetails(ref, opts.tmdbKey)
+      opts.details?.save(ref, details)
+      return details
+    } catch (e) {
+      if (!kept) throw e
+      console.error(`details of ${ref} failed:`, e)
+      return kept.details
+    }
+  }
+
   return {
+    details(ref: string) {
+      let job = loadingDetails.get(ref)
+      if (!job) loadingDetails.set(ref, (job = loadDetails(ref).finally(() => loadingDetails.delete(ref))))
+      return job
+    },
+
     searchable: KINDS.filter((k) => sources[k]),
 
     popular: async (kind: SearchKind) => (await loadPopular(kind)).map((item) => ({ ref: item.ref, hit: toHit(item) })),

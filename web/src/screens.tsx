@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  type FeedEvent, type ItemRef, type Kind, type ListDetail, type ListSummary, type Me, type PopularHit, type Profile, type RankedItem, type SearchHit, type SearchKind,
+  type FeedEvent, type Item, type ItemRef, type Kind, type ListDetail, type ListSummary, type Me, type PopularHit, type Profile, type RankedItem, type SearchHit, type SearchKind,
   type MyItem, type UserCard,
 } from '../../shared/types.ts'
 import { api, refresh, useGet } from './api.ts'
@@ -14,12 +14,17 @@ import { ago, ENTRIES, FOLLOWERS, handleOf, KIND_LABEL, LISTS, plural, POPULAR_L
 import tmdbLogo from './tmdb.svg'
 import { Avatar, Cover, Empty, Pending, Score, useAction } from './ui.tsx'
 
-interface ScreenProps {
+export interface ScreenProps {
   me: Me
-  open: (screen: Screen) => void
+  /** `back` replaces the current screen in the history, to return to it as it was left. */
+  open: (screen: Screen, back?: Screen) => void
 }
 
-const deepLink = (me: Me, param: string) => me.appLink && `${me.appLink}?startapp=${param}`
+export const deepLink = (me: Me, param: string) => me.appLink && `${me.appLink}?startapp=${param}`
+
+/** Keeps only what the page paints before its own data arrives. */
+const itemScreen = ({ id, kind, title, subtitle, cover }: Item): Extract<Screen, { name: 'item' }> =>
+  ({ name: 'item', id, preview: { id, kind, title, subtitle, cover } })
 
 function useDebounced<T>(value: T, ms: number) {
   const [settled, setSettled] = useState(value)
@@ -31,7 +36,7 @@ function useDebounced<T>(value: T, ms: number) {
 }
 
 /** The centred name, details and round actions on top of a profile or a list. */
-function Hero({ picture, title, details, text, corner, children }: {
+export function Hero({ picture, title, details, text, corner, children }: {
   picture?: ReactNode
   title: string
   details: string
@@ -53,7 +58,7 @@ function Hero({ picture, title, details, text, corner, children }: {
 }
 
 /** A row that reads as a link: more items, a new list. */
-function ActionCell({ title, disabled, onClick }: { title: string; disabled?: boolean; onClick: () => void }) {
+export function ActionCell({ title, disabled, onClick }: { title: string; disabled?: boolean; onClick: () => void }) {
   return (
     <Cell as="button" type="button" disabled={disabled} onClick={onClick}>
       <Cell.Text type="Accent" title={title} />
@@ -84,7 +89,6 @@ function ListCell({ list, onOpen }: { list: ListSummary; onOpen: () => void }) {
 export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: string }) {
   const { data: profile, error, reload } = useGet<Profile>(`/users/${userId}`)
   const [picked, setPicked] = useState<Kind | null>(null)
-  const [rating, setRating] = useState<RateTarget | null>(null)
   const [sheet, setSheet] = useState<'list' | 'bio' | null>(null)
   const { busy, run } = useAction()
   if (!profile) return <Pending error={error} onRetry={reload} />
@@ -147,7 +151,7 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
                 onChange={(i) => setPicked(tops[i].kind)}
               />
             )}
-            <Ranking items={top.items} mine={mine} onOpen={(item) => setRating({ item })} />
+            <Ranking items={top.items} mine={mine} onOpen={(item) => open(itemScreen(item))} />
             {top.total > top.items.length && (
               <ActionCell
                 title={`Весь топ: ${top.total} ${plural(top.total, ENTRIES)}`}
@@ -176,7 +180,6 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
         </SectionList>
       )}
 
-      <RateSheet target={rating} onClose={() => setRating(null)} />
       <BioSheet isOpen={sheet === 'bio'} user={user} onClose={() => setSheet(null)} />
       <ListSheet
         isOpen={sheet === 'list'}
@@ -239,7 +242,6 @@ function FeedRatings({ items, mine, onOpen }: { items: RankedItem[]; mine: boole
 export function FeedScreen({ me, open }: ScreenProps) {
   const [limit, setLimit] = useState(50)
   const { data: events, error, pending, reload } = useGet<FeedEvent[]>(`/feed?limit=${limit}`)
-  const [rating, setRating] = useState<RateTarget | null>(null)
   if (!events) return <Pending error={error} onRetry={reload} />
   if (!events.length) {
     return (
@@ -269,7 +271,7 @@ export function FeedScreen({ me, open }: ScreenProps) {
               <Cell as="button" type="button" start={<Avatar user={user} />} end={<Cell.Part type="Chevron" />} onClick={() => open({ name: 'user', id: user.id })}>
                 <Cell.Text title={handleOf(user)} description={`${done} · ${ago(at)}`} bold />
               </Cell>
-              <FeedRatings items={ratings} mine={user.id === me.user.id} onOpen={(item) => setRating({ item })} />
+              <FeedRatings items={ratings} mine={user.id === me.user.id} onOpen={(item) => open(itemScreen(item))} />
               {lists.map((list) => (
                 <ListCell key={list.id} list={list} onOpen={() => open({ name: 'list', id: list.id })} />
               ))}
@@ -282,34 +284,30 @@ export function FeedScreen({ me, open }: ScreenProps) {
           </SectionList.Item>
         )}
       </SectionList>
-      <RateSheet target={rating} onClose={() => setRating(null)} />
     </>
   )
 }
 
-export function TopScreen({ userId, userName, kind, isMe }: { userId: string; userName: string; kind: Kind; isMe: boolean }) {
+export function TopScreen({ open, userId, userName, kind, isMe }: ScreenProps & { userId: string; userName: string; kind: Kind; isMe: boolean }) {
   const [limit, setLimit] = useState(50)
   const { data: items, error, pending, reload } = useGet<RankedItem[]>(`/users/${userId}/top/${kind}?limit=${limit}`)
-  const [rating, setRating] = useState<RateTarget | null>(null)
   if (!items) return <Pending error={error} onRetry={reload} />
   return (
     <>
       <SectionList>
         <SectionList.Item header={isMe ? 'Мой топ' : `Топ: ${userName}`}>
-          <Ranking items={items} mine={isMe} onOpen={(item) => setRating({ item })} />
+          <Ranking items={items} mine={isMe} onOpen={(item) => open(itemScreen(item))} />
           {(pending || items.length === limit) && limit < 1000 && (
             <ActionCell title="Показать ещё" disabled={pending} onClick={() => setLimit(limit + 50)} />
           )}
         </SectionList.Item>
       </SectionList>
-      <RateSheet target={rating} onClose={() => setRating(null)} />
     </>
   )
 }
 
 export function ListScreen({ me, open, id, onDeleted }: ScreenProps & { id: string; onDeleted: () => void }) {
   const { data: list, error, reload, setData } = useGet<ListDetail>(`/lists/${id}`)
-  const [rating, setRating] = useState<RateTarget | null>(null)
   const [editing, setEditing] = useState(false)
   const { run } = useAction()
   if (!list) return <Pending error={error} onRetry={reload} />
@@ -352,7 +350,7 @@ export function ListScreen({ me, open, id, onDeleted }: ScreenProps & { id: stri
               <Ranking
                 items={items}
                 mine={mine}
-                onOpen={(item) => setRating({ item, removeFrom: mine ? id : undefined })}
+                onOpen={(item) => open({ ...itemScreen(item), removeFrom: mine ? id : undefined })}
                 onReorder={mine && list.sort === 'manual' ? reorder : undefined}
               />
             </SectionList.Item>
@@ -364,14 +362,13 @@ export function ListScreen({ me, open, id, onDeleted }: ScreenProps & { id: stri
           {mine && <RegularButton variant="filled" label="Добавить запись" isFill onClick={add} />}
         </Empty>
       )}
-      <RateSheet target={rating} onClose={() => setRating(null)} />
       <ListSheet isOpen={editing} list={list} onClose={() => setEditing(false)} onDone={({ deleted }) => deleted && onDeleted()} />
     </>
   )
 }
 
 /** TMDB's terms ask for its unaltered logo and for this exact sentence wherever its data is used. */
-function TmdbCredit() {
+export function TmdbCredit() {
   return (
     <footer className="credit">
       <Text as="p" className="hint" variant="subheadline2" weight="regular">Данные о фильмах и сериалах</Text>
@@ -428,12 +425,12 @@ const CATEGORIES = Object.keys(SEARCH_LABEL) as (keyof typeof SEARCH_LABEL)[]
 const SCREEN_KINDS = ['movie', 'tv'] as const
 
 /** Find something in a catalogue (or type it in) and score it. */
-export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' | 'title' | 'kind'> }) {
-  const [category, setCategory] = useState<SearchKind>(list?.kind ?? (me.searchable.includes('movie') ? 'screen' : 'music'))
+export function AddScreen({ me, open, list, draft }: ScreenProps & Omit<Extract<Screen, { name: 'add' }>, 'name'>) {
+  const [category, setCategory] = useState<SearchKind>(draft?.category ?? list?.kind ?? (me.searchable.includes('movie') ? 'screen' : 'music'))
   const [screenKind, setScreenKind] = useState<(typeof SCREEN_KINDS)[number]>('movie')
   /** What a hand-typed entry becomes. */
   const kind: Kind = category === 'screen' ? screenKind : category
-  const [text, setText] = useState('')
+  const [text, setText] = useState(draft?.text ?? '')
   const [subtitle, setSubtitle] = useState('')
   const [chosen, setChosen] = useState<RateTarget | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -474,7 +471,7 @@ export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' |
           backgroundColor="section"
           enterKeyHint="search"
           autoComplete="off"
-          autoFocus={!!list}
+          autoFocus={!!list && !draft}
           maxLength={200}
         />
       </div>
@@ -536,6 +533,7 @@ export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' |
       <RateSheet
         target={chosen}
         onClose={() => setChosen(null)}
+        onDetails={(item) => open({ ...itemScreen(item), addTo: list?.id }, { name: 'add', list, draft: { category, text } })}
         onSaved={(item) => {
           snackbar.show({ title: `«${item.title}» сохранено` })
           clear()

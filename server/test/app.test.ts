@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, test } from 'node:test'
-import type { FeedEvent, ListDetail, Me, MyItem, PopularHit, Profile, RankedItem, SearchHit, UserCard } from '../../shared/types.ts'
+import type { FeedEvent, ItemDetails, ItemPage, ListDetail, Me, MyItem, PopularHit, Profile, RankedItem, SearchHit, UserCard } from '../../shared/types.ts'
 import { createApp } from '../app.ts'
 import { verifyInitData } from '../auth.ts'
 import { createCatalog } from '../catalog.ts'
@@ -435,6 +435,73 @@ describe('catalogue', () => {
     assert.deepEqual([missing.status, missing.headers.get('location')], [302, 'https://covers.openlibrary.org/b/id/7-M.jpg'])
     for (const path of ['/covers/..%2Fshortlist.db', '/covers/abc.jpg', '/covers/1234567890.jpg']) assert.equal((await appWith().request(path)).status, 404)
     assert.deepEqual(readdirSync(dir), ['5.jpg'])
+  })
+
+  test('a page tells about the work and hides private ratings', async () => {
+    reply({ 'openlibrary.org/search': { docs: [{ key: '/works/OL1W', title: 'Дюна', cover_i: 5 }] } })
+    const [hit] = (await api<SearchHit[]>('anya', 'GET', '/search?kind=book&q=дюна')).data
+    const { id } = (await api<MyItem>('anya', 'POST', '/items', { token: hit.token })).data
+    for (const [who, score] of [['anya', 9], ['boris', 6], ['vera', 8]] as const) await rate(who, id, score, `от ${who}`)
+    await api('gena', 'PUT', `/ratings/${id}`, { score: 1, note: 'секрет', isPrivate: true })
+    const hidden = await newList('dina', { visibility: 'private' })
+    await api('dina', 'POST', `/lists/${hidden}/items`, { id })
+    await rate('dina', id, 2, 'тоже секрет')
+    await api('anya', 'PUT', `/users/${await idOf('boris')}/follow`)
+
+    const { data } = await api<ItemPage>('anya', 'GET', `/items/${id}`)
+    assert.deepEqual([data.item.title, data.item.myScore, data.count], ['Дюна', 9, 3])
+    assert.equal(data.average!.toFixed(2), '7.67')
+    // The one she follows is first although others are newer; her own is not repeated.
+    assert.deepEqual(data.ratings.map((r) => r.note), ['от boris', 'от vera'])
+    const own = (await api<ItemPage>('gena', 'GET', `/items/${id}`)).data
+    assert.deepEqual([own.item.myScore, own.item.myPrivate, own.count], [1, true, 3])
+    assert.equal((await api('anya', 'GET', '/items/nope')).status, 404)
+    assert.equal((await api('anya', 'GET', '/items/nope/details')).status, 404)
+  })
+
+  test('details come from the catalogue of the work and hand-typed works have none', async (t) => {
+    t.mock.method(console, 'error', () => {})
+    reply({
+      'openlibrary.org/search': { docs: [{ key: '/works/OL1W', title: 'Дюна' }] },
+      'openlibrary.org/works/OL1W.json': { title: 'Dune', description: { value: '# О книге\r\n**Пески** и [черви](https://x). ([source][1])\r\n\r\n---\r\nSee also' } },
+      '/search/multi': { results: [{ id: 7, media_type: 'movie', title: 'Начало' }, { id: 8, media_type: 'tv', name: 'Медведь' }] },
+      '/movie/7': { overview: 'Сны', runtime: 148, genres: [{ name: 'фантастика' }], credits: { cast: [{ name: 'А' }, { name: 'Б' }], crew: [{ job: 'Director', name: 'Нолан' }, { job: 'Writer', name: 'В' }] } },
+      '/tv/8': { overview: 'Кухня', first_air_date: '2022-06-23', in_production: true, number_of_seasons: 4 },
+    })
+    const details = async (ref: object) => {
+      const { id } = (await api<MyItem>('anya', 'POST', '/items', ref)).data
+      return (await api<ItemDetails>('anya', 'GET', `/items/${id}/details`))
+    }
+    const facts = (d: ItemDetails) => Object.fromEntries(d.facts.map((f) => [f.label, f.value]))
+    const [book] = (await api<SearchHit[]>('anya', 'GET', '/search?kind=book&q=дюна')).data
+    const [film, show] = (await api<SearchHit[]>('anya', 'GET', '/search?kind=screen&q=кино')).data
+    const { data: ofBook } = await details({ token: book.token })
+    assert.deepEqual([ofBook.text, facts(ofBook)], ['Пески и черви.', { Оригинал: 'Dune' }])
+    const { data: ofFilm } = await details({ token: film.token })
+    assert.deepEqual([ofFilm.text, facts(ofFilm)], ['Сны', { Жанр: 'фантастика', Режиссёр: 'Нолан', 'В ролях': 'А, Б', Длительность: '2 ч 28 мин' }])
+    assert.deepEqual(facts((await details({ token: show.token })).data), { Годы: 'с 2022', Сезонов: '4' })
+    assert.deepEqual((await details(manual('Своё'))).data, { text: '', facts: [], tracks: [] })
+    reply({})
+    assert.equal((await details({ token: film.token })).status, 502)
+  })
+
+  test('details are kept, and old ones outlive a catalogue that does not answer', async (t) => {
+    t.mock.method(console, 'error', () => {})
+    let at = Date.now()
+    const kept = new Map<string, ItemDetails>()
+    const load = (ref: string) => (kept.has(ref) ? { at, details: kept.get(ref)! } : null)
+    const catalog = createCatalog({ secret: 's', details: { load, save: (ref, d) => void kept.set(ref, d) } })
+    reply({ '/works/OL1W.json': { title: 'Dune', description: 'Раз' } })
+    assert.equal((await catalog.details('ol:/works/OL1W')).text, 'Раз')
+    reply({ '/works/OL1W.json': { title: 'Dune', description: 'Два' } })
+    assert.equal((await catalog.details('ol:/works/OL1W')).text, 'Раз')
+    at = 0
+    reply({})
+    assert.equal((await catalog.details('ol:/works/OL1W')).text, 'Раз')
+    reply({ '/works/OL1W.json': { title: 'Dune', description: 'Два' } })
+    assert.equal((await catalog.details('ol:/works/OL1W')).text, 'Два')
+    store.saveDetails('x', kept.get('ol:/works/OL1W')!)
+    assert.equal(store.details('x')!.details.text, 'Два')
   })
 
   test('games are no longer searched, but those already scored stay in the top', async () => {

@@ -11,9 +11,9 @@ export interface CatalogItem {
 }
 
 const join = (...parts: unknown[]) => parts.filter(Boolean).join(' · ')
-const year = (date: unknown) => (typeof date === 'string' ? date.slice(0, 4) : '')
+export const year = (date: unknown) => (typeof date === 'string' ? date.slice(0, 4) : '')
 
-async function getJson(url: string, headers: Record<string, string> = {}, timeout = 7000): Promise<any> {
+export async function getJson(url: string, headers: Record<string, string> = {}, timeout = 7000): Promise<any> {
   const request = () =>
     fetch(url, { headers: { accept: 'application/json', ...headers }, signal: AbortSignal.timeout(timeout) })
   // One more try after a dropped connection, but not after a timeout: the person is waiting.
@@ -27,16 +27,19 @@ async function getJson(url: string, headers: Record<string, string> = {}, timeou
 
 type TmdbType = 'movie' | 'tv' | 'multi'
 
-/** `multi` covers films and series at once. */
-async function tmdb(path: string, type: TmdbType, key: string, params: Record<string, string> = {}): Promise<CatalogItem[]> {
+export function tmdbGet(path: string, key: string, params: Record<string, string> = {}) {
   const url = new URL(`https://api.themoviedb.org/3/${path}`)
-  url.search = new URLSearchParams({ ...params, language: 'ru-RU' }).toString()
+  url.search = new URLSearchParams({ language: 'ru-RU', ...params }).toString()
   // TMDB issues two credentials: a long v4 token (header) and a short v3 key (query).
   const headers: Record<string, string> = {}
   if (key.length > 40) headers.authorization = `Bearer ${key}`
   else url.searchParams.set('api_key', key)
+  return getJson(url.href, headers)
+}
 
-  const data = await getJson(url.href, headers)
+/** `multi` covers films and series at once. */
+async function tmdb(path: string, type: TmdbType, key: string, params?: Record<string, string>): Promise<CatalogItem[]> {
+  const data = await tmdbGet(path, key, params)
   const works = data.results.map((r: any) => ({ ...r, kind: type === 'multi' ? r.media_type : type }))
   // Replies about both also hold people.
   return works.filter((r: any) => r.kind === 'movie' || r.kind === 'tv').map((r: any) => {
@@ -85,7 +88,7 @@ const MUSIC_LABEL = { album: 'альбом', track: 'трек' }
 const MUSIC_TIMEOUT = 4000
 
 /** Both services turn away some requests from shared hosting addresses and accept them a moment later. */
-async function persist<T>(tries: number, request: () => Promise<T>): Promise<T> {
+export async function persist<T>(tries: number, request: () => Promise<T>): Promise<T> {
   for (let left = tries - 1; ; left--) {
     try {
       return await request()
@@ -96,13 +99,19 @@ async function persist<T>(tries: number, request: () => Promise<T>): Promise<T> 
   }
 }
 
-const deezerGet = (path: string, params: Record<string, string>): Promise<any[]> =>
+export const deezerGet = (path: string, params: Record<string, string> = {}): Promise<any> =>
   persist(2, async () => {
     const reply = await getJson(`https://api.deezer.com/${path}?${new URLSearchParams(params)}`, {}, MUSIC_TIMEOUT)
     // Deezer reports its own errors, the request quota included, with status 200.
-    if (!reply.data) throw new Error(`api.deezer.com: ${reply.error?.message ?? 'unexpected reply'}`)
-    return reply.data
+    if (reply.error) throw new Error(`api.deezer.com: ${reply.error.message}`)
+    return reply
   })
+
+const deezerList = async (path: string, params: Record<string, string>): Promise<any[]> => {
+  const { data } = await deezerGet(path, params)
+  if (!data) throw new Error('api.deezer.com: unexpected reply')
+  return data
+}
 
 const deezerItem = (type: 'album' | 'track', r: any): CatalogItem => ({
   ref: `deezer:${type}:${r.id}`,
@@ -113,14 +122,14 @@ const deezerItem = (type: 'album' | 'track', r: any): CatalogItem => ({
 })
 
 const deezer = (q: string) =>
-  albumsAndTracks(async (type) => (await deezerGet(`search/${type}`, { q, limit: '20' })).map((r) => deezerItem(type, r)))
+  albumsAndTracks(async (type) => (await deezerList(`search/${type}`, { q, limit: '20' })).map((r) => deezerItem(type, r)))
 
 /** The best known album of each artist in the chart: the album chart itself is mostly this week's releases. */
 async function deezerPopular(): Promise<CatalogItem[]> {
-  const artists = await deezerGet('chart/0/artists', { limit: String(POPULAR) })
+  const artists = await deezerList('chart/0/artists', { limit: String(POPULAR) })
   const albums = await Promise.all(
     artists.map(async (artist) => {
-      const found = await deezerGet('search/album', { q: artist.name, limit: '10' }).catch(() => [])
+      const found = await deezerList('search/album', { q: artist.name, limit: '10' }).catch(() => [])
       return found.find((a) => a.artist.id === artist.id)
     }),
   )

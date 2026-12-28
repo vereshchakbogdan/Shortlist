@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import type {
-  FeedEvent, Item, Kind, ListDetail, ListSummary, MyItem, Profile, RankedItem, Sort, Top, User, UserCard, Visibility,
+  FeedEvent, Item, ItemDetails, ItemPage, ItemRating, Kind, ListDetail, ListSummary, MyItem, Profile, RankedItem, Sort, Top, User, UserCard, Visibility,
 } from '../shared/types.ts'
 import { KINDS } from '../shared/types.ts'
 import type { TgUser } from './auth.ts'
@@ -27,6 +27,12 @@ CREATE TABLE IF NOT EXISTS items (
   cover TEXT
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS details (
+  ref TEXT PRIMARY KEY,
+  body TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS ratings (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   item_id TEXT NOT NULL REFERENCES items(id),
@@ -37,6 +43,7 @@ CREATE TABLE IF NOT EXISTS ratings (
   PRIMARY KEY (user_id, item_id)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS ratings_by_time ON ratings(updated_at);
+CREATE INDEX IF NOT EXISTS ratings_by_item ON ratings(item_id);
 
 CREATE TABLE IF NOT EXISTS lists (
   id TEXT PRIMARY KEY,
@@ -175,6 +182,13 @@ export function createStore(path: string) {
     ).map(withFlags)
   }
 
+  const myItem = (userId: string, itemId: string) =>
+    withFlags(get<MyItem>(
+      `SELECT ${ITEM_COLS}, ${MY_COLS}
+       FROM items i LEFT JOIN ratings m ON m.item_id = i.id AND m.user_id = :userId WHERE i.id = :itemId`,
+      { userId, itemId },
+    )!)
+
   return {
     close: () => db.close(),
 
@@ -287,12 +301,38 @@ export function createStore(path: string) {
       )!.id
     },
 
-    myItem: (userId: string, itemId: string) =>
-      withFlags(get<MyItem>(
-        `SELECT ${ITEM_COLS}, ${MY_COLS}
-         FROM items i LEFT JOIN ratings m ON m.item_id = i.id AND m.user_id = :userId WHERE i.id = :itemId`,
-        { userId, itemId },
-      )!),
+    myItem,
+
+    itemPage(itemId: string, viewer: string, limit: number): ItemPage {
+      const { average, count } = get<{ average: number | null; count: number }>(
+        `SELECT AVG(r.score) AS average, COUNT(*) AS count FROM ratings r WHERE r.item_id = :itemId AND ${RATING_PUBLIC}`,
+        { itemId },
+      )!
+      const ratings = all<Omit<ItemRating, 'user'> & { userId: string }>(
+        `SELECT r.updated_at AS at, r.user_id AS userId, r.score, r.note
+         FROM ratings r
+         LEFT JOIN follows f ON f.followee_id = r.user_id AND f.follower_id = :viewer
+         WHERE r.item_id = :itemId AND r.user_id <> :viewer AND ${RATING_PUBLIC}
+         ORDER BY f.follower_id IS NULL, r.updated_at DESC LIMIT :limit`,
+        { itemId, viewer, limit },
+      )
+      return {
+        item: myItem(viewer, itemId),
+        average,
+        count,
+        ratings: ratings.map(({ userId, ...r }) => ({ ...r, user: getUser(userId)! })),
+      }
+    },
+
+    refOf: (itemId: string) => get<{ ref: string }>('SELECT ref FROM items WHERE id = :itemId', { itemId })?.ref,
+
+    details(ref: string) {
+      const row = get<{ body: string; at: number }>('SELECT body, updated_at AS at FROM details WHERE ref = :ref', { ref })
+      return row ? { at: row.at, details: JSON.parse(row.body) as ItemDetails } : null
+    },
+
+    saveDetails: (ref: string, details: ItemDetails) =>
+      void run('INSERT OR REPLACE INTO details VALUES (:ref, :body, :now)', { ref, body: JSON.stringify(details), now: Date.now() }),
 
     /** The user's scores of works known only by their catalogue reference. */
     scoresByRef: (userId: string, refs: string[]) =>

@@ -34,6 +34,7 @@ const catalog = createCatalog({
   tmdbKey: TMDB_KEY,
   secret,
   popularFile: join(dataDir, 'popular.json'),
+  details: { load: store.details, save: store.saveDetails },
   onPopular: (items) => void covers.prefetch(items.map((i) => i.cover)),
 })
 catalog.warm()

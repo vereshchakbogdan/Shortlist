@@ -111,6 +111,29 @@ export interface UserCard extends User {
   following: boolean
 }
 
+/** What a catalogue knows about a work. Any part can be empty. */
+export interface ItemDetails {
+  text: string
+  facts: { label: string; value: string }[]
+  tracks: { title: string; length: string }[]
+}
+
+export interface ItemRating {
+  at: number
+  user: User
+  score: number
+  note: string
+}
+
+/** A work and what people here think of it. Counts only the ratings that everyone can see. */
+export interface ItemPage {
+  item: MyItem
+  average: number | null
+  count: number
+  /** Other people's, those the viewer follows first. */
+  ratings: ItemRating[]
+}
+
 export type ItemRef =
   | { id: string }
   | { token: string }

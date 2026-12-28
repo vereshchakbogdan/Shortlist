@@ -33,20 +33,25 @@ export interface RateTarget {
 }
 
 /** Score and note of one item. Nothing is saved until a button is pressed. */
-export function RateSheet({ target, onClose, onSaved }: {
-  target: RateTarget | null
+interface RateEvents {
   onClose: () => void
   onSaved?: (item: MyItem) => void
-}) {
+  /** The item was taken out of the list it was opened from. */
+  onRemoved?: () => void
+  /** Offers the item's own page. */
+  onDetails?: (item: MyItem) => void
+}
+
+export function RateSheet({ target, ...events }: RateEvents & { target: RateTarget | null }) {
   const shown = useLast(target)
   return (
-    <Sheet title="Ваша оценка" isOpen={!!target} onClose={onClose}>
-      {shown && <RateForm key={shown.item.id} {...shown} onClose={onClose} onSaved={onSaved} />}
+    <Sheet title="Ваша оценка" isOpen={!!target} onClose={events.onClose}>
+      {shown && <RateForm key={shown.item.id} {...shown} {...events} />}
     </Sheet>
   )
 }
 
-function RateForm({ item, addTo, removeFrom, onClose, onSaved }: RateTarget & { onClose: () => void; onSaved?: (item: MyItem) => void }) {
+function RateForm({ item, addTo, removeFrom, onClose, onSaved, onRemoved, onDetails }: RateTarget & RateEvents) {
   const [score, setScore] = useState(item.myScore ?? 7)
   const [note, setNote] = useState(item.myNote)
   const [isPrivate, setPrivate] = useState(item.myPrivate)
@@ -54,12 +59,12 @@ function RateForm({ item, addTo, removeFrom, onClose, onSaved }: RateTarget & { 
 
   const rated = item.myScore !== null
 
-  const finish = (changes: () => Promise<unknown>) =>
+  const finish = (changes: () => Promise<unknown>, then: ((item: MyItem) => void) | undefined = onSaved) =>
     run(changes).then((ok) => {
       refresh()
       if (!ok) return
       onClose()
-      onSaved?.(item)
+      then?.(item)
     })
   const save = (rating: 'set' | 'keep' | 'remove') =>
     finish(async () => {
@@ -71,9 +76,15 @@ function RateForm({ item, addTo, removeFrom, onClose, onSaved }: RateTarget & { 
   return (
     <>
       <div>
-        <Cell start={<Cover item={item} />}>
-          <Cell.Text title={item.title} description={item.subtitle} bold />
-        </Cell>
+        {onDetails ? (
+          <Cell as="button" type="button" start={<Cover item={item} />} end={<Cell.Part type="Chevron" />} onClick={() => onDetails(item)}>
+            <Cell.Text title={item.title} description={item.subtitle} caption="Подробнее" bold />
+          </Cell>
+        ) : (
+          <Cell start={<Cover item={item} />}>
+            <Cell.Text title={item.title} description={item.subtitle} bold />
+          </Cell>
+        )}
       </div>
       <div className="wheel">
         <Wheel value={score} onChange={setScore} max={10} suffix="" label="Оценка" valueText={`${score}, ${SCORE_WORD[score]}`} />
@@ -84,7 +95,7 @@ function RateForm({ item, addTo, removeFrom, onClose, onSaved }: RateTarget & { 
       </div>
       <div>
         <Cell.Switch value={isPrivate} onChange={() => setPrivate((on) => !on)}>
-          <Cell.Text title="Сделать приватной" description="Не показывать в ленте и профиле" />
+          <Cell.Text title="Сделать приватной" description="Её увидите только вы" />
         </Cell.Switch>
       </div>
       <div className="pad buttons">
@@ -100,7 +111,7 @@ function RateForm({ item, addTo, removeFrom, onClose, onSaved }: RateTarget & { 
             label="Убрать из списка"
             isFill
             disabled={busy}
-            onClick={() => finish(() => api('DELETE', `/lists/${removeFrom}/items/${item.id}`))}
+            onClick={() => finish(() => api('DELETE', `/lists/${removeFrom}/items/${item.id}`), onRemoved)}
           />
         )}
       </div>

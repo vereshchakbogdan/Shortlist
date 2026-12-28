@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import type { Kind, ListDetail, Me } from '../../shared/types.ts'
+import type { Item, Kind, ListDetail, Me, SearchKind } from '../../shared/types.ts'
 import { useGet } from './api.ts'
 import { FeedTabIcon, ProfileTabIcon } from './icons.tsx'
 import { PanelHeader, TabBar } from './kit'
+import { ItemScreen } from './item.tsx'
 import { AddScreen, FeedScreen, ListScreen, PeopleScreen, ProfileScreen, TopScreen } from './screens.tsx'
 import { startParam } from './telegram.ts'
 import { KIND_LABEL } from './text.ts'
@@ -11,7 +12,8 @@ import { Pending } from './ui.tsx'
 export type Screen =
   | { name: 'me' }
   | { name: 'feed' }
-  | { name: 'add'; list?: Pick<ListDetail, 'id' | 'title' | 'kind'> }
+  | { name: 'add'; list?: Pick<ListDetail, 'id' | 'title' | 'kind'>; draft?: { category: SearchKind; text: string } }
+  | { name: 'item'; id: string; preview?: Item; addTo?: string; removeFrom?: string }
   | { name: 'people' }
   | { name: 'user'; id: string }
   | { name: 'list'; id: string }
@@ -32,11 +34,12 @@ function barTitle(screen: Screen) {
   if (screen.name === 'top') return KIND_LABEL[screen.kind]
 }
 
-/** Deep links look like `u_<user id>` and `l_<list id>`. */
+/** Deep links look like `u_<user id>`, `l_<list id>` and `i_<item id>`. */
 function initialStack(): Screen[] {
   const id = startParam?.slice(2)
   if (id && startParam?.startsWith('u_')) return [{ name: 'me' }, { name: 'user', id }]
   if (id && startParam?.startsWith('l_')) return [{ name: 'me' }, { name: 'list', id }]
+  if (id && startParam?.startsWith('i_')) return [{ name: 'me' }, { name: 'item', id }]
   return [{ name: 'me' }]
 }
 
@@ -52,10 +55,10 @@ function Shell({ me }: { me: Me }) {
   const depth = stack.length
   const screen = stack[depth - 1]
 
-  const open = (next: Screen) => {
+  const open = (next: Screen, back = screen) => {
     scrolls.current[depth - 1] = window.scrollY
     scrolls.current[depth] = 0
-    setStack([...stack, next.name === 'user' && next.id === me.user.id ? { name: 'me' } : next])
+    setStack([...stack.slice(0, -1), back, next.name === 'user' && next.id === me.user.id ? { name: 'me' } : next])
   }
   const openTab = (next: Screen) => {
     if (next.name === 'add') return open(next)
@@ -83,10 +86,11 @@ function Shell({ me }: { me: Me }) {
         {screen.name === 'me' && <ProfileScreen key={key} {...props} userId={me.user.id} />}
         {screen.name === 'feed' && <FeedScreen key={key} {...props} />}
         {screen.name === 'user' && <ProfileScreen key={key} {...props} userId={screen.id} />}
-        {screen.name === 'add' && <AddScreen key={key} me={me} list={screen.list} />}
+        {screen.name === 'add' && <AddScreen key={key} {...props} list={screen.list} draft={screen.draft} />}
         {screen.name === 'people' && <PeopleScreen key={key} {...props} />}
         {screen.name === 'list' && <ListScreen key={key} {...props} id={screen.id} onDeleted={leave} />}
-        {screen.name === 'top' && <TopScreen key={key} {...screen} isMe={screen.userId === me.user.id} />}
+        {screen.name === 'item' && <ItemScreen key={key} {...props} {...screen} onRemoved={leave} />}
+        {screen.name === 'top' && <TopScreen key={key} {...props} {...screen} isMe={screen.userId === me.user.id} />}
       </main>
       {depth === 1 && (
         <nav className="tabs">
