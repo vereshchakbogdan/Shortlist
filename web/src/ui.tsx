@@ -30,11 +30,13 @@ export function Avatar({ user, size }: { user: User; size?: number }) {
   )
 }
 
-/** A score framed by a laurel wreath. */
+const MEDALS: Record<number, string> = { 10: 'gold', 9: 'silver', 8: 'bronze' }
+
+/** A score framed by a laurel wreath, coloured for the top three marks. */
 export function Score({ value }: { value: number | null }) {
   if (value === null) return <span className="hint" aria-label="Без оценки">–</span>
   return (
-    <span className="score" role="img" aria-label={`Оценка: ${value}`}>
+    <span className="score" data-medal={MEDALS[value]} role="img" aria-label={`Оценка: ${value}`}>
       <LaurelIcon />
       <b>{value}</b>
       <LaurelIcon />
