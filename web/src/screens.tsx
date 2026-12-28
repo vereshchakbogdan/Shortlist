@@ -10,7 +10,7 @@ import { Cell, MultilineButton, PlusIcon, RegularButton, SectionList, ShareIcon,
 import { Ranking } from './ranking.tsx'
 import { BioSheet, ListSheet, RateSheet, type RateTarget } from './sheets.tsx'
 import { share } from './telegram.ts'
-import { ago, ENTRIES, FOLLOWERS, KIND_LABEL, LISTS, plural, RATINGS, SEARCH_HINT, SUBTITLE_HINT } from './text.ts'
+import { ago, ENTRIES, FOLLOWERS, handleOf, KIND_LABEL, LISTS, plural, RATINGS, SEARCH_HINT, SUBTITLE_HINT } from './text.ts'
 import tmdbLogo from './tmdb.svg'
 import { Avatar, Cover, Empty, Pending, Score, useAction } from './ui.tsx'
 
@@ -89,8 +89,6 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
   const { user, mine, following, stats, tops, lists } = profile
   const top = tops.find((t) => t.kind === picked) ?? tops[0]
   const link = deepLink(me, `u_${user.id}`)
-  // Not everyone on Telegram has a username.
-  const handle = user.username ? `@${user.username}` : user.name
   const details = [
     `${stats.ratings} ${plural(stats.ratings, RATINGS)}`,
     `${stats.followers} ${plural(stats.followers, FOLLOWERS)}`,
@@ -104,7 +102,7 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
 
   return (
     <>
-      <Hero picture={<Avatar user={user} size={96} />} title={handle} details={details.join(' · ')} text={user.bio}>
+      <Hero picture={<Avatar user={user} size={96} />} title={handleOf(user)} details={details.join(' · ')} text={user.bio}>
         {mine ? (
           <>
             <MultilineButton variant="plain" icon={<RateIcon />} label="Оценить" onClick={() => open({ name: 'add' })} />
@@ -126,7 +124,7 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
             icon={<ShareIcon />}
             // Four buttons share the row on one's own profile, and the longer word would break in two.
             label={mine ? 'Ссылка' : 'Поделиться'}
-            onClick={() => share(link, mine ? 'Мои топы в Shortlist' : `${handle}: топы в Shortlist`)}
+            onClick={() => share(link, mine ? 'Мои топы в Shortlist' : `${handleOf(user)}: топы в Shortlist`)}
           />
         )}
         {mine && <MultilineButton variant="plain" icon={<SettingsIcon />} label="О себе" onClick={() => setSheet('bio')} />}
@@ -148,7 +146,7 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
             {top.total > top.items.length && (
               <ActionCell
                 title={`Весь топ: ${top.total} ${plural(top.total, ENTRIES)}`}
-                onClick={() => open({ name: 'top', userId: user.id, userName: handle, kind: top.kind })}
+                onClick={() => open({ name: 'top', userId: user.id, userName: handleOf(user), kind: top.kind })}
               />
             )}
           </SectionList.Item>
@@ -264,7 +262,7 @@ export function FeedScreen({ me, open }: ScreenProps) {
           return (
             <SectionList.Item key={`${user.id} ${at}`}>
               <Cell as="button" type="button" start={<Avatar user={user} />} end={<Cell.Part type="Chevron" />} onClick={() => open({ name: 'user', id: user.id })}>
-                <Cell.Text title={user.name} description={`${done} · ${ago(at)}`} bold />
+                <Cell.Text title={handleOf(user)} description={`${done} · ${ago(at)}`} bold />
               </Cell>
               <FeedRatings items={ratings} mine={user.id === me.user.id} onOpen={(item) => setRating({ item })} />
               {lists.map((list) => (
@@ -340,7 +338,7 @@ export function ListScreen({ me, open, id, onDeleted }: ScreenProps & { id: stri
           {!mine && (
             <SectionList.Item>
               <Cell as="button" type="button" start={<Avatar user={owner} />} end={<Cell.Part type="Chevron" />} onClick={() => open({ name: 'user', id: owner.id })}>
-                <Cell.Text title={owner.name} description="Автор списка" bold />
+                <Cell.Text title={handleOf(owner)} description="Автор списка" bold />
               </Cell>
             </SectionList.Item>
           )}
@@ -524,8 +522,8 @@ export function PeopleScreen({ me, open }: ScreenProps) {
             {people.map((p) => (
               <Cell key={p.id} as="button" type="button" start={<Avatar user={p} />} end={<Cell.Part type="Chevron" />} onClick={() => open({ name: 'user', id: p.id })}>
                 <Cell.Text
-                  title={p.name}
-                  description={[p.username && `@${p.username}`, `${p.ratings} ${plural(p.ratings, RATINGS)}`].filter(Boolean).join(' · ')}
+                  title={handleOf(p)}
+                  description={`${p.ratings} ${plural(p.ratings, RATINGS)}`}
                   bold
                 />
               </Cell>

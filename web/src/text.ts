@@ -1,4 +1,4 @@
-import type { Kind } from '../../shared/types.ts'
+import type { Kind, User } from '../../shared/types.ts'
 
 export const KIND_LABEL: Record<Kind, string> = {
   movie: 'Фильмы',
@@ -32,6 +32,9 @@ export const SCORE_WORD = [
   'Без оценки', 'Кошмар', 'Очень плохо', 'Плохо', 'Так себе', 'Средне',
   'Неплохо', 'Хорошо', 'Отлично', 'Великолепно', 'Шедевр',
 ]
+
+/** What a person goes by. Not everyone on Telegram has a username. */
+export const handleOf = (user: User) => (user.username ? `@${user.username}` : user.name)
 
 const relative = new Intl.RelativeTimeFormat('ru', { numeric: 'auto', style: 'short' })
 
