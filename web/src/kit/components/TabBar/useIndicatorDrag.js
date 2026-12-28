@@ -6,6 +6,24 @@ import { clamp } from "../../utils/number"
 const DRAG_THRESHOLD_PX = 6
 const SPRING = { type: "spring", stiffness: 800, damping: 50 }
 
+// The bar acts on pointerup, and the browser sends the click of the same tap
+// afterwards, to whatever lies under the finger by then: if the new screen has
+// no bar, that is its content. A real next tap starts with a pointerdown.
+const swallowLateClick = () => {
+    const swallow = (e) => {
+        // Clicks from a keyboard or a screen reader have no pointer behind them.
+        if (e.detail === 0) return
+        e.preventDefault()
+        e.stopPropagation()
+    }
+    window.addEventListener("click", swallow, true)
+    window.addEventListener(
+        "pointerdown",
+        () => window.removeEventListener("click", swallow, true),
+        { capture: true, once: true }
+    )
+}
+
 // Drives the overlay clip-path imperatively on the overlay's own motion
 // state: a drag moves it without re-rendering React, and settling runs as a
 // regular (WAAPI-accelerated) spring.
@@ -177,6 +195,7 @@ export function useIndicatorDrag({
         // Сброс состояния pointerdown
         isPointerDownRef.current = false
         pointerDownIdRef.current = null
+        swallowLateClick()
 
         if (!isDraggingRef.current) {
             const pressedIndex = pressedIndexRef.current
