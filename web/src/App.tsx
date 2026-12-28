@@ -21,9 +21,9 @@ export type Screen =
 
 /** What the bar at the bottom opens: the two root screens, and scoring something in between. */
 const TABS = [
-  { label: 'Профиль', icon: <ProfileTabIcon />, screen: { name: 'me' } },
-  { label: 'Оценить', icon: <span className="plus" />, className: 'tab-create', screen: { name: 'add' } },
   { label: 'Лента', icon: <FeedTabIcon />, screen: { name: 'feed' } },
+  { label: 'Оценить', icon: <span className="plus" />, className: 'tab-create', screen: { name: 'add' } },
+  { label: 'Профиль', icon: <ProfileTabIcon />, screen: { name: 'me' } },
 ] satisfies { label: string; icon: ReactNode; className?: string; screen: Screen }[]
 const TAB_ITEMS = TABS.map(({ screen, ...tab }) => tab)
 
@@ -37,10 +37,10 @@ function barTitle(screen: Screen) {
 /** Deep links look like `u_<user id>`, `l_<list id>` and `i_<item id>`. */
 function initialStack(): Screen[] {
   const id = startParam?.slice(2)
-  if (id && startParam?.startsWith('u_')) return [{ name: 'me' }, { name: 'user', id }]
-  if (id && startParam?.startsWith('l_')) return [{ name: 'me' }, { name: 'list', id }]
-  if (id && startParam?.startsWith('i_')) return [{ name: 'me' }, { name: 'item', id }]
-  return [{ name: 'me' }]
+  if (id && startParam?.startsWith('u_')) return [{ name: 'feed' }, { name: 'user', id }]
+  if (id && startParam?.startsWith('l_')) return [{ name: 'feed' }, { name: 'list', id }]
+  if (id && startParam?.startsWith('i_')) return [{ name: 'feed' }, { name: 'item', id }]
+  return [{ name: 'feed' }]
 }
 
 export function App() {
