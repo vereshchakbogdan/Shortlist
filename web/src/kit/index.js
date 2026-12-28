@@ -1,4 +1,3 @@
-export { default as Badge } from "./components/Text/Badge"
 export { RegularButton, MultilineButton } from "./components/Button"
 export { default as Cell } from "./components/Cells"
 export { default as DropdownMenu } from "./components/DropdownMenu"

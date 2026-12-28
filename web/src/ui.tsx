@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import type { Item, User } from '../../shared/types.ts'
 import {
-  Badge, Cell, ImageAvatar, InitialsAvatar, RegularButton, SectionList, Skeleton, SkeletonBlock, StartView, useSnackbar, WarningIcon,
+  Cell, ImageAvatar, InitialsAvatar, RegularButton, SectionList, Skeleton, SkeletonBlock, StartView, useSnackbar, WarningIcon,
 } from './kit'
+import { LaurelIcon } from './icons.tsx'
 import { haptic } from './telegram.ts'
 
 export function Cover({ item }: { item: Pick<Item, 'kind' | 'title' | 'cover'> }) {
@@ -29,20 +30,15 @@ export function Avatar({ user, size }: { user: User; size?: number }) {
   )
 }
 
+/** A score framed by a laurel wreath. */
 export function Score({ value }: { value: number | null }) {
   if (value === null) return <span className="hint" aria-label="Без оценки">–</span>
   return (
-    <Badge
-      variant={value >= 9 ? 'filled' : value >= 7 ? 'tinted' : 'gray'}
-      apple={{ variant: 'body', weight: 'semibold', rounded: true }}
-      material={{ variant: 'body', weight: 'medium' }}
-      className="score"
-      // An inline colour: the kit's type styles would reset one set by the badge itself.
-      style={value >= 9 ? { color: 'var(--tg-theme-button-text-color)' } : value >= 7 ? { color: 'var(--tg-theme-accent-text-color)' } : {}}
-      aria-label={`Оценка: ${value}`}
-    >
-      {value}
-    </Badge>
+    <span className="score" role="img" aria-label={`Оценка: ${value}`}>
+      <LaurelIcon />
+      <b>{value}</b>
+      <LaurelIcon />
+    </span>
   )
 }
 

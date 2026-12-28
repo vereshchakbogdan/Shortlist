@@ -11,7 +11,6 @@ interface TextProps extends TextStyle, HTMLAttributes<HTMLElement> {
   material?: TextStyle
 }
 export const Text: FC<TextProps>
-export const Badge: FC<Omit<TextProps, 'as' | 'variant'> & { variant?: 'filled' | 'tinted' | 'gray'; circled?: boolean }>
 
 type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
 export const RegularButton: FC<ButtonProps & {
@@ -43,7 +42,7 @@ export const SectionList: FC<HTMLAttributes<HTMLElement>> & {
 
 export const DropdownMenu: FC<{ items: string[]; value?: string; trigger?: ReactNode; onChange?: (item: string) => void }>
 export const SegmentedControl: FC<{ segments: ReactNode[]; defaultIndex?: number; onChange?: (index: number) => void; 'aria-label'?: string }>
-export const TabBar: FC<{ tabs: { label: string; icon: ReactNode }[]; defaultIndex?: number; onChange?: (index: number) => void }>
+export const TabBar: FC<{ tabs: { label: string; icon: ReactNode; className?: string }[]; defaultIndex?: number; onChange?: (index: number) => void }>
 export const Tabs: FC<{ tabs: ReactNode[]; activeTabIndex?: number; onChange?: (index: number) => void; scrollable?: boolean; variant?: 'compact' | 'glass'; 'aria-label'?: string }>
 
 export const ImageAvatar: FC<{ size?: number; src?: string | null; fallback?: ReactNode }>

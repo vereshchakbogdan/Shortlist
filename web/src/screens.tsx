@@ -5,7 +5,7 @@ import {
 } from '../../shared/types.ts'
 import { api, refresh, useGet } from './api.ts'
 import type { Screen } from './App.tsx'
-import { FollowedIcon, RateIcon, SettingsIcon } from './icons.tsx'
+import { FollowedIcon, PencilIcon, SettingsIcon } from './icons.tsx'
 import { Cell, MultilineButton, PlusIcon, RegularButton, SectionList, ShareIcon, Spinner, Tabs, Text, TextField, useSnackbar } from './kit'
 import { Ranking } from './ranking.tsx'
 import { BioSheet, ListSheet, RateSheet, type RateTarget } from './sheets.tsx'
@@ -31,15 +31,18 @@ function useDebounced<T>(value: T, ms: number) {
 }
 
 /** The centred name, details and round actions on top of a profile or a list. */
-function Hero({ picture, title, details, text, children }: {
+function Hero({ picture, title, details, text, corner, children }: {
   picture?: ReactNode
   title: string
   details: string
-  text?: string
+  text?: ReactNode
+  /** A minor action in the top right corner. */
+  corner?: ReactNode
   children?: ReactNode
 }) {
   return (
     <header className="hero">
+      {corner}
       {picture}
       <Text as="h1" apple={{ variant: 'title1', weight: 'bold' }} material={{ variant: 'title1', weight: 'medium' }}>{title}</Text>
       <Text as="p" className="hint" variant="subheadline1" weight="regular">{details}</Text>
@@ -102,32 +105,34 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
 
   return (
     <>
-      <Hero picture={<Avatar user={user} size={96} />} title={handleOf(user)} details={details.join(' · ')} text={user.bio}>
-        {mine ? (
+      <Hero
+        picture={<Avatar user={user} size={96} />}
+        title={handleOf(user)}
+        details={details.join(' · ')}
+        text={!mine ? user.bio : (
+          <button type="button" className={user.bio ? 'bio' : 'bio bio-empty'} onClick={() => setSheet('bio')}>
+            {user.bio || 'Добавить о себе'} <PencilIcon />
+          </button>
+        )}
+        corner={mine && link && (
+          <button type="button" className="corner" aria-label="Поделиться профилем" onClick={() => share(link, 'Мои топы в Shortlist')}>
+            <ShareIcon />
+          </button>
+        )}
+      >
+        {!mine && (
           <>
-            <MultilineButton variant="plain" icon={<RateIcon />} label="Оценить" onClick={() => open({ name: 'add' })} />
-            <MultilineButton variant="plain" icon={<PlusIcon />} label="Список" aria-label="Новый список" onClick={() => setSheet('list')} />
+            <MultilineButton
+              variant="plain"
+              icon={following ? <FollowedIcon /> : <PlusIcon />}
+              label={following ? 'Вы подписаны' : 'Подписаться'}
+              aria-pressed={following}
+              disabled={busy}
+              onClick={toggleFollow}
+            />
+            {link && <MultilineButton variant="plain" icon={<ShareIcon />} label="Поделиться" onClick={() => share(link, `${handleOf(user)}: топы в Shortlist`)} />}
           </>
-        ) : (
-          <MultilineButton
-            variant="plain"
-            icon={following ? <FollowedIcon /> : <PlusIcon />}
-            label={following ? 'Вы подписаны' : 'Подписаться'}
-            aria-pressed={following}
-            disabled={busy}
-            onClick={toggleFollow}
-          />
         )}
-        {link && (
-          <MultilineButton
-            variant="plain"
-            icon={<ShareIcon />}
-            // Four buttons share the row on one's own profile, and the longer word would break in two.
-            label={mine ? 'Ссылка' : 'Поделиться'}
-            onClick={() => share(link, mine ? 'Мои топы в Shortlist' : `${handleOf(user)}: топы в Shortlist`)}
-          />
-        )}
-        {mine && <MultilineButton variant="plain" icon={<SettingsIcon />} label="О себе" onClick={() => setSheet('bio')} />}
       </Hero>
 
       {top ? (
@@ -166,7 +171,7 @@ export function ProfileScreen({ me, open, userId }: ScreenProps & { userId: stri
             description={lists.length ? undefined : 'На любую тему: лучшее за год, что посмотреть с друзьями, альбомы в дорогу.'}
           >
             {lists.map((l) => <ListCell key={l.id} list={l} onOpen={() => open({ name: 'list', id: l.id })} />)}
-            {mine && !lists.length && <ActionCell title="Собрать первый список" onClick={() => setSheet('list')} />}
+            {mine && <ActionCell title={lists.length ? 'Новый список' : 'Собрать первый список'} onClick={() => setSheet('list')} />}
           </SectionList.Item>
         </SectionList>
       )}

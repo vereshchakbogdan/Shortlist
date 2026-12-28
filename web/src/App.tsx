@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Kind, ListDetail, Me } from '../../shared/types.ts'
 import { useGet } from './api.ts'
 import { FeedTabIcon, ProfileTabIcon } from './icons.tsx'
@@ -17,12 +17,13 @@ export type Screen =
   | { name: 'list'; id: string }
   | { name: 'top'; userId: string; userName: string; kind: Kind }
 
-/** The two screens everything else opens from. */
-const ROOTS = [{ name: 'me' }, { name: 'feed' }] satisfies Screen[]
+/** What the bar at the bottom opens: the two root screens, and scoring something in between. */
 const TABS = [
-  { label: 'Профиль', icon: <ProfileTabIcon /> },
-  { label: 'Лента', icon: <FeedTabIcon /> },
-]
+  { label: 'Профиль', icon: <ProfileTabIcon />, screen: { name: 'me' } },
+  { label: 'Оценить', icon: <span className="plus" />, className: 'tab-create', screen: { name: 'add' } },
+  { label: 'Лента', icon: <FeedTabIcon />, screen: { name: 'feed' } },
+] satisfies { label: string; icon: ReactNode; className?: string; screen: Screen }[]
+const TAB_ITEMS = TABS.map(({ screen, ...tab }) => tab)
 
 /** The name next to the back arrow; profiles and lists carry their own big one instead. */
 function barTitle(screen: Screen) {
@@ -56,7 +57,8 @@ function Shell({ me }: { me: Me }) {
     scrolls.current[depth] = 0
     setStack([...stack, next.name === 'user' && next.id === me.user.id ? { name: 'me' } : next])
   }
-  const openRoot = (next: Screen) => {
+  const openTab = (next: Screen) => {
+    if (next.name === 'add') return open(next)
     scrolls.current = []
     setStack([next])
   }
@@ -88,7 +90,7 @@ function Shell({ me }: { me: Me }) {
       </main>
       {depth === 1 && (
         <nav className="tabs">
-          <TabBar tabs={TABS} defaultIndex={ROOTS.findIndex((r) => r.name === screen.name)} onChange={(i) => openRoot(ROOTS[i])} />
+          <TabBar tabs={TAB_ITEMS} defaultIndex={TABS.findIndex((t) => t.screen.name === screen.name)} onChange={(i) => openTab(TABS[i].screen)} />
         </nav>
       )}
     </>
