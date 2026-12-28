@@ -294,6 +294,16 @@ export function createStore(path: string) {
         { userId, itemId },
       )!),
 
+    /** The user's scores of works known only by their catalogue reference. */
+    scoresByRef: (userId: string, refs: string[]) =>
+      new Map(
+        all<{ ref: string; score: number }>(
+          `SELECT i.ref, r.score FROM items i JOIN ratings r ON r.item_id = i.id AND r.user_id = :userId
+           WHERE i.ref IN (SELECT value FROM json_each(:refs))`,
+          { userId, refs: JSON.stringify(refs) },
+        ).map((row) => [row.ref, row.score]),
+      ),
+
     getItem: (id: string) => get<Item>(`SELECT ${ITEM_COLS} FROM items i WHERE i.id = :id`, { id }),
 
     rate: (userId: string, itemId: string, score: number, note: string, isPrivate = false) =>

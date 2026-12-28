@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { KINDS, SORTS, VISIBILITIES, type Me } from '../shared/types.ts'
+import { KINDS, SORTS, VISIBILITIES, type Me, type PopularHit } from '../shared/types.ts'
 import { devUser, verifyInitData } from './auth.ts'
 import type { Catalog } from './catalog.ts'
 import { MAX_LISTS, MAX_LIST_ITEMS, type Store } from './store.ts'
@@ -144,6 +144,14 @@ export function createApp({ store, catalog, botToken, devAuth, appLink }: AppOpt
       console.error('search failed:', e)
       return fail(502, 'Каталог не отвечает. Попробуйте позже или добавьте вручную')
     }
+  })
+
+  app.get('/api/popular', async (c) => {
+    const kind = searchKindSchema.safeParse(c.req.query('kind'))
+    if (!kind.success) return fail(400, 'Не выбрана категория')
+    const popular = await catalog.popular(kind.data)
+    const scores = store.scoresByRef(c.var.userId, popular.map((p) => p.ref))
+    return c.json(popular.map(({ ref, hit }): PopularHit => ({ ...hit, myScore: scores.get(ref) ?? null })))
   })
 
   const resolveItem = (userId: string, ref: z.infer<typeof refSchema>) => {

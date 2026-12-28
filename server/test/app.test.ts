@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, test } from 'node:test'
-import type { FeedEvent, ListDetail, Me, MyItem, Profile, RankedItem, SearchHit, UserCard } from '../../shared/types.ts'
+import type { FeedEvent, ListDetail, Me, MyItem, PopularHit, Profile, RankedItem, SearchHit, UserCard } from '../../shared/types.ts'
 import { createApp } from '../app.ts'
 import { verifyInitData } from '../auth.ts'
 import { createCatalog } from '../catalog.ts'
@@ -364,6 +364,46 @@ describe('catalogue', () => {
     const { status, data } = await search('music', 'nothing')
     assert.equal(status, 200)
     assert.deepEqual(data, [])
+  })
+
+  test('popular works carry the viewer\'s own score and can be scored', async () => {
+    reply({ '/trending/all/week': { results: [
+      { id: 1, media_type: 'movie', title: 'Дюна', release_date: '2021-09-15' },
+      { id: 2, media_type: 'tv', name: 'Фарго', first_air_date: '2014-04-15' },
+      { id: 3, media_type: 'person', name: 'Кто-то' },
+    ] } })
+    const popular = async (who: string) => (await api<PopularHit[]>(who, 'GET', '/popular?kind=screen')).data
+    const [dune, fargo] = await popular('alice')
+    assert.deepEqual([dune.title, dune.myScore, fargo.kind, fargo.myScore], ['Дюна', null, 'tv', null])
+    const item = (await api('alice', 'POST', '/items', { token: dune.token })).data.id
+    await rate('alice', item, 9)
+    // The works come from memory now, the scores do not.
+    reply({})
+    assert.deepEqual((await popular('alice')).map((p) => p.myScore), [9, null])
+    assert.deepEqual((await popular('bob')).map((p) => p.myScore), [null, null])
+    assert.equal(JSON.stringify(await popular('bob')).includes('tmdb:'), false)
+    assert.equal((await api('alice', 'GET', '/popular?kind=nope')).status, 400)
+    assert.deepEqual((await api('alice', 'GET', '/popular?kind=other')).data, [])
+  })
+
+  test('popular music, books and games are parsed; a failing source gives an empty list', async (t) => {
+    t.mock.method(console, 'error', () => {})
+    const popular = async (kind: string) => (await api<PopularHit[]>('alice', 'GET', `/popular?kind=${kind}`)).data
+    reply({
+      'chart/0/artists': { data: [{ id: 7, name: 'Radiohead' }, { id: 8, name: 'Unknown' }] },
+      'deezer.com/search/album': { data: [{ id: 1, title: 'Tribute', artist: { id: 9, name: 'X' } }, { id: 2, title: 'Kid A', artist: { id: 7, name: 'Radiohead' } }] },
+      'openlibrary.org': { docs: [
+        { key: '/works/1', title: 'Dune', editions: { docs: [{ title: 'Dyuna' }] } },
+        { key: '/works/2', title: 'It', cover_i: 1, editions: { docs: [{ title: 'Оно', cover_i: 5 }] } },
+      ] },
+      'search/results': { items: [{ name: 'Portal', logo: 'https://x/steam/apps/400/abc/capsule_sm_120.jpg' }, { name: 'No id', logo: 'https://x/' }] },
+      appdetails: { 400: { data: { header_image: 'https://x/header.jpg' } } },
+    })
+    assert.deepEqual((await popular('music')).map((p) => p.title), ['Kid A'])
+    assert.deepEqual((await popular('book')).map((p) => [p.title, p.cover]), [['Оно', 'https://covers.openlibrary.org/b/id/5-M.jpg'], ['Dune', null]])
+    assert.deepEqual((await popular('game')).map((p) => [p.title, p.cover]), [['Portal', 'https://x/header.jpg']])
+    reply({})
+    assert.deepEqual((await popular('movie')), [])
   })
 
   test('a forged hit is refused', async () => {

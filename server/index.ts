@@ -29,6 +29,7 @@ const store = createStore(join(dataDir, 'shortlist.db'))
 // Derived from the bot token so that it survives restarts without another setting to manage.
 const secret = BOT_TOKEN ? createHash('sha256').update(`catalog:${BOT_TOKEN}`).digest('hex') : randomBytes(32).toString('hex')
 const catalog = createCatalog({ tmdbKey: TMDB_KEY, secret })
+catalog.warm()
 const bot = BOT_TOKEN ? startBot(BOT_TOKEN, publicUrl) : null
 
 const appLink = () => {

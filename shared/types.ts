@@ -50,6 +50,11 @@ export interface SearchHit {
   cover: string | null
 }
 
+/** A popular work, with the viewer's own score if there is one. */
+export interface PopularHit extends SearchHit {
+  myScore: number | null
+}
+
 export interface ListSummary {
   id: string
   title: string

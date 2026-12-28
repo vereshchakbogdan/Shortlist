@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  type FeedEvent, type ItemRef, type Kind, type ListDetail, type ListSummary, type Me, type Profile, type RankedItem, type SearchHit, type SearchKind,
+  type FeedEvent, type ItemRef, type Kind, type ListDetail, type ListSummary, type Me, type PopularHit, type Profile, type RankedItem, type SearchHit, type SearchKind,
   type MyItem, type UserCard,
 } from '../../shared/types.ts'
 import { api, refresh, useGet } from './api.ts'
@@ -10,7 +10,7 @@ import { Cell, MultilineButton, PlusIcon, RegularButton, SectionList, ShareIcon,
 import { Ranking } from './ranking.tsx'
 import { BioSheet, ListSheet, RateSheet, type RateTarget } from './sheets.tsx'
 import { share } from './telegram.ts'
-import { ago, ENTRIES, FOLLOWERS, handleOf, KIND_LABEL, LISTS, plural, RATINGS, SEARCH_HINT, SEARCH_LABEL, SUBTITLE_HINT } from './text.ts'
+import { ago, ENTRIES, FOLLOWERS, handleOf, KIND_LABEL, LISTS, plural, POPULAR_LABEL, RATINGS, SEARCH_HINT, SEARCH_LABEL, SUBTITLE_HINT } from './text.ts'
 import tmdbLogo from './tmdb.svg'
 import { Avatar, Cover, Empty, Pending, Score, useAction } from './ui.tsx'
 
@@ -383,6 +383,43 @@ function TmdbCredit() {
   )
 }
 
+const seriesLabel = (category: SearchKind, hit: SearchHit) =>
+  category === 'screen' && hit.kind === 'tv' ? ['Сериал', hit.subtitle].filter(Boolean).join(' · ') : hit.subtitle
+
+/** Works to score without typing, shown until a search starts. */
+function PopularGrid({ category, disabled, onChoose }: { category: SearchKind; disabled: boolean; onChoose: (hit: PopularHit) => void }) {
+  const { data, error, pending } = useGet<PopularHit[]>(`/popular?kind=${category}`)
+  const hits = pending ? undefined : data
+  if (error || hits?.length === 0) {
+    return <Empty title="Что оцениваем?" description="Найдите запись по названию и поставьте от 1 до 10." />
+  }
+  return (
+    <SectionList>
+      <SectionList.Item header={POPULAR_LABEL[category]}>
+        <div className={category === 'game' ? 'tiles tiles-wide' : 'tiles'} aria-busy={!hits}>
+          {hits
+            ? hits.map((hit) => (
+                <button key={hit.token} type="button" disabled={disabled} onClick={() => onChoose(hit)}>
+                  <span className="poster">
+                    <Cover item={hit} />
+                    {hit.myScore !== null && <span className="poster-score"><Score value={hit.myScore} /></span>}
+                  </span>
+                  <Text as="span" className="tile-title" variant="footnote" weight="medium">{hit.title}</Text>
+                  {hit.kind !== 'game' && (
+                    <Text as="span" className="hint tile-text" variant="caption2" weight="regular">
+                      {/* The year, the artist or the author; there is no room for the rest. */}
+                      {seriesLabel(category, { ...hit, subtitle: hit.subtitle.split(' · ')[0] })}
+                    </Text>
+                  )}
+                </button>
+              ))
+            : Array.from({ length: 9 }, (_, i) => <span key={i} className={category === 'music' || category === 'game' ? 'cover cover-square' : 'cover'} />)}
+        </div>
+      </SectionList.Item>
+    </SectionList>
+  )
+}
+
 const CATEGORIES = Object.keys(SEARCH_LABEL) as (keyof typeof SEARCH_LABEL)[]
 const SCREEN_KINDS = ['movie', 'tv'] as const
 
@@ -438,12 +475,8 @@ export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' |
         />
       </div>
       <div aria-busy={waiting}>
-        {!typed && (
-          <Empty
-            title={canSearch ? 'Что оцениваем?' : 'Впишите название'}
-            description={canSearch ? 'Найдите запись по названию и поставьте от 1 до 10.' : 'Поиска по этой категории нет, но добавить можно что угодно.'}
-          />
-        )}
+        {!typed && canSearch && <PopularGrid category={category} disabled={busy} onChoose={(hit) => choose({ token: hit.token })} />}
+        {!typed && !canSearch && <Empty title="Впишите название" description="Поиска по этой категории нет, но добавить можно что угодно." />}
         {results.error && canSearch && !waiting && typed && <Empty title="Поиск не ответил" description={results.error} />}
         {hits.length > 0 && (
           <SectionList>
@@ -458,7 +491,7 @@ export function AddScreen({ me, list }: { me: Me; list?: Pick<ListDetail, 'id' |
                   start={<Cover item={hit} />}
                   end={<Cell.Part type="Chevron" />}
                 >
-                  <Cell.Text title={hit.title} description={category === 'screen' && hit.kind === 'tv' ? ['Сериал', hit.subtitle].filter(Boolean).join(' · ') : hit.subtitle} bold />
+                  <Cell.Text title={hit.title} description={seriesLabel(category, hit)} bold />
                 </Cell>
               ))}
             </SectionList.Item>

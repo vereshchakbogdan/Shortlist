@@ -22,6 +22,16 @@ export const SEARCH_HINT: Record<SearchKind, string> = {
   other: 'Что добавить',
 }
 
+export const POPULAR_LABEL: Record<SearchKind, string> = {
+  screen: 'Популярное за неделю',
+  movie: 'Популярные фильмы за неделю',
+  tv: 'Популярные сериалы за неделю',
+  music: 'Популярные альбомы',
+  book: 'Популярные книги',
+  game: 'Популярные игры',
+  other: '',
+}
+
 /** What the second line of a hand-typed entry usually holds. */
 export const SUBTITLE_HINT: Record<Kind, string> = {
   movie: 'Год или режиссёр',
